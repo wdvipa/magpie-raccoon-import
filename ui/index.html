@@ -3,16 +3,309 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- 页面文件夹里的脚本可能被 magpie 的页面策略挡住；这时靠这条刷新
-     把 frame 导航到本地服务（导航不是 fetch，策略拦不住）。 -->
-<meta http-equiv="refresh" content="3;url=http://127.0.0.1:39873/app.html">
 <title>小浣熊导入/导出</title>
 <link rel="icon" href="raccoon.ico">
 <script src="_magpie/bridge.js"></script>
-<script src="boot.js" defer></script>
+<style>
+:root {
+  --bg: var(--magpie-bg, #f6f7f9);
+  --card: var(--magpie-card, #fff);
+  --line: var(--magpie-border, #e3e6ea);
+  --text: var(--magpie-text, #25303f);
+  --muted: var(--magpie-muted, #7b8794);
+  --brand: #0b7a5a;
+  --brand-soft: #e6f5f0;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --ok: #047857;
+  --ok-soft: #d1fae5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--magpie-bg, #171a1f);
+    --card: var(--magpie-card, #21262e);
+    --line: var(--magpie-border, #333a45);
+    --text: var(--magpie-text, #dde3ec);
+    --muted: var(--magpie-muted, #8b96a5);
+    --brand-soft: #12352c;
+    --warn-soft: #3a2c10;
+    --ok-soft: #10321f;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  padding: 20px;
+  font: 14px/1.65 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+header img { width: 26px; height: 26px; }
+header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+header .tag { margin-left: auto; font-size: 12px; color: var(--muted); }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.card h2 {
+  font-size: 14px;
+  margin: 0 0 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card h2 .badge {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  background: var(--bg);
+  border-radius: 20px;
+  padding: 1px 8px;
+}
+p { margin: 0 0 10px; }
+p:last-child { margin-bottom: 0; }
+code {
+  font: 12.5px ui-monospace, Consolas, monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+pre {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  background: #1e2530;
+  color: #d6e2f0;
+  border-radius: 8px;
+  font: 12px/1.7 ui-monospace, Consolas, "Courier New", monospace;
+  overflow: auto;
+  position: relative;
+}
+pre .copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font: 11px system-ui, sans-serif;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid #3a4453;
+  background: #26303d;
+  color: #9fb0c6;
+  cursor: pointer;
+}
+pre .copy:hover { background: #303c4c; color: #d6e2f0; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td {
+  text-align: left;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+}
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+tr:last-child td { border-bottom: none; }
+td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.info { background: var(--brand-soft); color: var(--brand); }
+.note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 13px;
+}
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.steps { margin: 0; padding-left: 20px; }
+.steps li { margin-bottom: 8px; }
+.steps li:last-child { margin-bottom: 0; }
+.muted { color: var(--muted); font-size: 12.5px; }
+</style>
 </head>
-<body style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;padding:24px;color:#334">
-<p id="boot">正在启动小浣熊导入/导出…</p>
-<p><small>这个页面会打开插件自己的本地服务；如果刚装上，重新打开一次即可。</small></p>
+<body>
+
+<header>
+  <img src="raccoon.ico" alt="">
+  <h1>小浣熊导入 / 导出</h1>
+  <span class="tag" id="ver">v0.3.0</span>
+</header>
+
+<div class="card">
+  <h2>怎么用 <span class="badge">命令行</span></h2>
+  <p>
+    magpie 的插件页面是沙箱（不能发网络请求），所以导入/导出通过插件的命令行完成。
+    在插件目录里执行：
+  </p>
+  <ol class="steps">
+    <li>
+      <strong>批量导入</strong><br>
+      <span class="muted">把账号 JSON 存成文件，然后：</span>
+      <pre>node scripts\import.mjs 账号.json<button class="copy" data-copy="node scripts\import.mjs 账号.json">复制</button></pre>
+      <span class="muted">只想看解析结果不写入，加 <code>--dry-run</code>；清空导入记录加 <code>--reset</code>。</span>
+    </li>
+    <li>
+      <strong>导出</strong><br>
+      <span class="muted">格式 A（区号/账号/密码/积分/有效期/tk）：</span>
+      <pre>node scripts\export.mjs -o 账号.json<button class="copy" data-copy="node scripts\export.mjs -o 账号.json">复制</button></pre>
+      <span class="muted">格式 B（完整账号包）：</span>
+      <pre>node scripts\export.mjs --format b -o 完整.json<button class="copy" data-copy="node scripts\export.mjs --format b -o 完整.json">复制</button></pre>
+    </li>
+    <li>
+      <strong>界面里导入单个</strong><br>
+      <pre>magpie plugin login raccoon<button class="copy" data-copy="magpie plugin login raccoon">复制</button></pre>
+      <span class="muted">选菜单第 4 项「批量导入」，粘贴整份 JSON。</span>
+    </li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>支持的两种格式 <span class="badge">都能导也能出</span></h2>
+
+  <p><strong>格式 A：精简列表</strong></p>
+  <pre>[
+  {
+    "区号": "+852",
+    "账号": "00000000",
+    "密码": "Ahsn@3643Hj",
+    "积分": 6000,
+    "有效期": "2027-01-01T00:00:00Z",
+    "tk": "eyJhbGciOiJIUzI1NiIs..."
+  }
+]<button class="copy" data-copy='[{"区号":"+852","账号":"00000000","密码":"Ahsn@3643Hj","积分":6000,"有效期":"2027-01-01T00:00:00Z","tk":"填你的 token"}]'>复制</button></pre>
+  <p class="muted">
+    只有 <code>tk</code> 必需。区号省略时：11 位 <code>1</code> 开头按 <code>+86</code>，8 位按 <code>+852</code>。
+  </p>
+
+  <p style="margin-top:14px"><strong>格式 B：完整账号包</strong></p>
+  <pre>{
+  "phone": "13800138000",
+  "password": "Yy.123456",
+  "uid": "pu-01a2bc34-...",
+  "at": "&lt;access_token&gt;",
+  "rt": "&lt;refresh_token&gt;",
+  "ck": "INGRESSCOOKIE=...; xhx_token=...",
+  "points": { "available_points": 9000 },
+  "account": { "...": "同一份字段的子集" }
+}</pre>
+  <p class="muted">
+    字段别名都认：<code>tk</code>/<code>at</code>/<code>access_token</code>/<code>token</code> 取 access；
+    <code>rt</code>/<code>refresh_token</code> 取 refresh；<code>积分</code>/<code>points</code>/<code>available_points</code> 取积分。
+  </p>
+</div>
+
+<div class="card">
+  <h2>当前状态 <span class="badge" id="stateBadge">检查中</span></h2>
+  <table>
+    <tbody>
+      <tr>
+        <th style="width:140px">magpie 桥接</td>
+        <td id="bridge">检查中…</td>
+      </tr>
+      <tr>
+        <th>供应商</td>
+        <td id="providers">—</td>
+      </tr>
+      <tr>
+        <th>插件版本</td>
+        <td class="mono">0.3.0</td>
+      </tr>
+      <tr>
+        <th>导入记录</th>
+        <td class="mono">raccoon-import-state.json</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top:12px">
+    账号明细请用 <code>node scripts\export.mjs</code> 查看——页面桥接按设计不暴露账号与密钥。
+  </p>
+</div>
+
+<div class="card">
+  <h2>文件在哪 <span class="badge">排查用</span></h2>
+  <table>
+    <tbody>
+      <tr><th style="width:180px">magpie 配置目录</th><td class="mono" id="dir">—</td></tr>
+      <tr><th>账号凭据</th><td class="mono">plugin-auth.json</td></tr>
+      <tr><th>账号列表</th><td class="mono">logins.json</td></tr>
+      <tr><th>导入明细</th><td class="mono">raccoon-import-state.json</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// 复制按钮
+document.querySelectorAll("pre .copy").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const text = btn.dataset.copy || btn.parentElement.firstChild.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "已复制";
+    } catch {
+      btn.textContent = "请手选";
+    }
+    setTimeout(() => {
+      btn.textContent = "复制";
+    }, 1500);
+  });
+});
+
+(async () => {
+  // 桥接是否可用
+  if (!window.magpie) {
+    $("bridge").innerHTML = '<span class="pill" style="background:var(--warn-soft);color:var(--warn)">未加载</span>';
+    $("stateBadge").textContent = "离线";
+    $("stateBadge").style.background = "var(--warn-soft)";
+    $("stateBadge").style.color = "var(--warn)";
+    return;
+  }
+
+  try {
+    await magpie.ready;
+  } catch {}
+
+  $("bridge").innerHTML = '<span class="pill ok">已连接</span>';
+
+  // 供应商列表（唯一允许的和账号无关的读）
+  try {
+    const list = await magpie.read("providers:list");
+    const arr = Array.isArray(list) ? list : list?.providers || [];
+    const raccoon = arr.filter((p) => String(p?.id || "").includes("raccoon"));
+    $("providers").textContent = raccoon.length
+      ? raccoon.map((p) => `${p.id}${p.name && p.name !== p.id ? "（" + p.name + "）" : ""}`).join("、")
+      : "未发现 raccoon（插件装好了吗）";
+  } catch (e) {
+    $("providers").textContent = "读取失败：" + (e?.message || e);
+  }
+
+  // 主题
+  try {
+    magpie.onTheme(({ dark }) => {
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    });
+  } catch {}
+
+  $("stateBadge").textContent = "就绪";
+  $("stateBadge").style.background = "var(--ok-soft)";
+  $("stateBadge").style.color = "var(--ok)";
+})();
+</script>
 </body>
 </html>

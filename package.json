@@ -37,13 +37,11 @@
         "en": "Raccoon Import / Export"
       },
       "file": "ui/index.html",
-      "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1",
-      "service": {
-        "port": 39873,
-        "option": "port"
-      }
+      "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1"
     },
-    "permissions": []
+    "permissions": [
+      "providers:list"
+    ]
   },
   "engines": {
     "node": ">=18"
