@@ -9,6 +9,8 @@
 :root {
   --bg: #f6f7f9;
   --card: #fff;
+  /* 输入框：亮色下比卡片略深一点，才看得出边界 */
+  --field: #fcfdfe;
   --line: #e3e6ea;
   --text: #25303f;
   --muted: #7b8794;
@@ -66,6 +68,8 @@
 :root[data-theme="dark"] {
   --bg: #16181c;
   --card: #1e2126;
+  /* 暗色下比卡片再深一档，不然是一块刺眼的白 */
+  --field: #15171b;
   --line: #2c3037;
   --text: #e3e6ea;
   --muted: #8b949f;
@@ -126,10 +130,11 @@ textarea {
   border-radius: 8px;
   font: 12px/1.55 ui-monospace, Consolas, "Courier New", monospace;
   color: var(--text);
-  background: #fcfdfe;
+  background: var(--field);
   resize: vertical;
 }
 textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+textarea::placeholder { color: var(--muted); }
 button {
   font: inherit;
   padding: 7px 16px;
@@ -179,6 +184,17 @@ td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
 .tag.plan { background: var(--brand-soft); color: var(--brand); }
 .empty { color: var(--muted); font-size: 13px; padding: 14px 0; text-align: center; }
 .label { font-size: 12px; color: var(--muted); }
+
+/* 行内 code：不设样式就是浏览器默认值（暗色下常是白底深字，很刺眼） */
+code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  font: 11.5px/1.5 ui-monospace, Consolas, "Courier New", monospace;
+  color: var(--text);
+  word-break: break-all;
+}
 pre.out {
   margin: 10px 0 0;
   padding: 12px;
@@ -293,18 +309,18 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   <h2>导入账号 <span class="badge">两种格式都行</span></h2>
   <p class="label" style="margin:0 0 10px">
     粘贴账号 JSON：精简列表
-    <code>[{"区号":"+852","账号":"51234567","tk":"eyJ..."}]</code>
+    <code>[{"区号":"+852","账号":"00000000","tk":"tk..."}]</code>
     或完整账号包 <code>{"phone":"...","at":"...","rt":"...","points":{...}}</code>。
     也支持数组、JSONL、<code>file:路径</code>。
   </p>
   <textarea id="inText" placeholder='[
   {
     "区号": "+852",
-    "账号": "51234567",
+    "账号": "00000000",
     "密码": "your-password",
     "积分": 6000,
     "有效期": "2027-01-01T00:00:00Z",
-    "tk": "eyJhbGciOiJIUzI1NiIs......"
+    "tk": "把这里换成你的 tk"
   }
 ]'></textarea>
   <div class="row" style="margin-top:10px">
@@ -430,6 +446,12 @@ function applyTheme(theme) {
   }
   // magpie 真给了 tokens 就记住，别再让系统配色覆盖
   if (gave) window.__magpieThemed = true;
+  // 输入框底色：magpie 的 tokens 里没有专门的输入框色，只有 pane
+  // （页面流里的表面色，卡片/工具栏/字段共用它），直接拿来用。
+  const pane = tokens.pane;
+  if (typeof pane === "string" && pane.trim()) {
+    root.style.setProperty("--field", pane.trim());
+  }
   // 主按钮的文字色单独处理：magpie 的 accent-fg 是「在 accent 上的字」
   const afg = tokens["accent-fg"];
   if (typeof afg === "string" && afg.trim()) {

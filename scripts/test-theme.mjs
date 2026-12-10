@@ -142,6 +142,26 @@ const b64url = (obj) => {
   check("hash 主题 → 用 magpie 的 fg", d.styleMap.get("--text") === "#e6e9ee", d.styleMap.get("--text"))
 }
 
+// --- 3b. 输入框底色跟着 magpie 的 pane（暗色下不能是白的）
+{
+  const darkTheme = {
+    dark: true,
+    tokens: { bg: "#101216", card: "#191c21", pane: "#121418", fg: "#e6e9ee", line: "#2a2f36" },
+  }
+  const d = makeDom({ hash: "#theme=" + b64url(darkTheme) })
+  run(d)
+  check("暗色：--field 来自 pane", d.styleMap.get("--field") === "#121418", d.styleMap.get("--field"))
+  check("暗色：--field 不是白色", d.styleMap.get("--field") !== "#fcfdfe" && d.styleMap.get("--field") !== "#fff")
+
+  const lightTheme = {
+    dark: false,
+    tokens: { bg: "#ffffff", card: "#ffffff", pane: "#f7f8fa", fg: "#111111" },
+  }
+  const d2 = makeDom({ hash: "#theme=" + b64url(lightTheme) })
+  run(d2)
+  check("亮色：--field 来自 pane", d2.styleMap.get("--field") === "#f7f8fa", d2.styleMap.get("--field"))
+}
+
 // --- 4. 之后 magpie 推 message 切换主题 → 实时更新
 {
   const d = makeDom({})
