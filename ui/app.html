@@ -22,6 +22,66 @@
   --ok-soft: #d1fae5;
 }
 * { box-sizing: border-box; }
+
+/* 跟随 magpie 的暗/亮色。
+ *
+ * magpie 的主题来自 internal/gui/assets/pluginpages.js: theme()，
+ * 字段是 { dark, lang, tokens, wall }，tokens 里是
+ * bg/card/fg/fg-2/muted/faint/line/accent/accent-soft/accent-fg/
+ * green/red/amber/font/code 这些 CSS 变量的值。
+ *
+ * 两条来源，优先级从高到低：
+ *   1. 实时：magpie 的 window 在主题变化时给本页 postMessage
+ *      { magpie: 1, event: "theme", data }（pluginpages.js: pushTheme）
+ *      —— 那是 hello 之后一直有效的，导航到本页也一样收得到。
+ *   2. 初始：boot.js 导航前把当时的主题编进 URL 的 #theme=…，
+ *      避免打开瞬间闪一下浅色。
+ *   3. 兜底：都没有（直接在浏览器里开 127.0.0.1:39873）就用系统配色
+ *      prefers-color-scheme。
+ *
+ * 变量名映射：--bg/--card/--text/--muted/--line/--brand… 是本页自己的，
+ * 换值即可，不必改样式表里的每一条规则。
+ */
+
+:root {
+  --bg: #f6f7f9;
+  --card: #fff;
+  --line: #e3e6ea;
+  --text: #25303f;
+  --muted: #7b8794;
+  --brand: #0b7a5a;
+  --brand-soft: #e6f5f0;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --err: #b91c1c;
+  --err-soft: #fee2e2;
+  --ok: #047857;
+  --ok-soft: #d1fae5;
+  --code-bg: #1e2530;
+  --code-fg: #d6e2f0;
+  color-scheme: light;
+}
+
+/* 暗色：magpie 给了 tokens 就用它的，没给就用这套自洽的默认值 */
+:root[data-theme="dark"] {
+  --bg: #16181c;
+  --card: #1e2126;
+  --line: #2c3037;
+  --text: #e3e6ea;
+  --muted: #8b949f;
+  --brand: #34d399;
+  --brand-soft: #10312a;
+  --warn: #fbbf24;
+  --warn-soft: #3a2c0b;
+  --err: #f87171;
+  --err-soft: #3d1a1a;
+  --ok: #34d399;
+  --ok-soft: #10312a;
+  --code-bg: #0f1216;
+  --code-fg: #cfd8e3;
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   padding: 20px;
@@ -84,9 +144,11 @@ button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
 button.primary {
   background: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  /* magpie 的 accent-fg 是「压在 accent 上的字」，暗色下它会变深，
+     硬写 #fff 会和亮绿色的背景糊成一片 */
+  color: var(--brand-fg, #fff);
 }
-button.primary:hover:not(:disabled) { filter: brightness(1.1); color: #fff; }
+button.primary:hover:not(:disabled) { filter: brightness(1.1); color: var(--brand-fg, #fff); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .status { font-size: 12px; color: var(--muted); }
 .msg { margin-top: 10px; padding: 9px 12px; border-radius: 7px; font-size: 13px; display: none; }
@@ -120,8 +182,8 @@ td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
 pre.out {
   margin: 10px 0 0;
   padding: 12px;
-  background: #1e2530;
-  color: #d6e2f0;
+  background: var(--code-bg);
+  color: var(--code-fg);
   border-radius: 8px;
   font: 11.5px/1.6 ui-monospace, Consolas, monospace;
   max-height: 340px;
@@ -225,6 +287,127 @@ function hide(id) {
   const el = $(id);
   el.className = "msg";
 }
+
+// ---------------------------------------------------------------- 主题
+
+/**
+ * 把 magpie 的一套 CSS 变量名映射到本页自己的变量名。
+ *
+ * magpie 给的是内部名（pluginpages.js 的 TOKENS），本页用的是自己的语义名。
+ * 不认识的忽略，所以 magpie 以后加 tokens 也不会坏。
+ */
+const TOKEN_MAP = {
+  bg: "--bg",
+  card: "--card",
+  pane: "--card", // 有壁纸时 webkit 会另给 pane，卡片用它更贴
+  fg: "--text",
+  "fg-2": "--text",
+  muted: "--muted",
+  faint: "--muted",
+  line: "--line",
+  accent: "--brand",
+  "accent-soft": "--brand-soft",
+  green: "--ok",
+  red: "--err",
+  amber: "--warn",
+};
+
+const BRAND_FG_TOKENS = ["accent-fg"];
+
+/**
+ * 应用一份主题。
+ *
+ * 来源是 magpie 的 theme()：{ dark, lang, tokens, wall }。
+ * 只写 data-theme 也能工作（用样式表里的默认暗色），
+ * tokens 有值就用 magpie 的确切配色覆盖，这样和窗口严丝合缝。
+ */
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (!theme || typeof theme !== "object") return;
+
+  const dark = Boolean(theme.dark);
+  root.dataset.theme = dark ? "dark" : "light";
+  root.style.colorScheme = dark ? "dark" : "light";
+  const tokens = theme.tokens || {};
+  let gave = false;
+  for (const [key, cssVar] of Object.entries(TOKEN_MAP)) {
+    const v = tokens[key];
+    if (typeof v === "string" && v.trim()) {
+      root.style.setProperty(cssVar, v.trim());
+      gave = true;
+    }
+  }
+  // magpie 真给了 tokens 就记住，别再让系统配色覆盖
+  if (gave) window.__magpieThemed = true;
+  // 主按钮的文字色单独处理：magpie 的 accent-fg 是「在 accent 上的字」
+  const afg = tokens["accent-fg"];
+  if (typeof afg === "string" && afg.trim()) {
+    root.style.setProperty("--brand-fg", afg.trim());
+  }
+  // 代码块用 magpie 的 code/fg，别硬压成固定深色
+  if (typeof tokens.code === "string" && tokens.code.trim()) {
+    root.style.setProperty("--code-bg", tokens.code.trim());
+  }
+}
+
+/** 从 URL 的 #theme=<base64url(json)> 读初始主题（boot.js 放的）。 */
+function themeFromHash() {
+  const m = /(?:^#|&)theme=([A-Za-z0-9_-]+)/.exec(location.hash || "");
+  if (!m) return null;
+  try {
+    const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(pad);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 主题变化的三个来源。
+ *
+ * 1. boot.js 放在 hash 里的初始主题 —— 先应用，避免打开时闪一下浅色。
+ * 2. magpie 的 window 之后推的 { magpie:1, event:"theme", data }。
+ *    这条在导航到本页之后依然有效：pluginpages.js 的 p.hello 是持久的，
+ *    pushTheme() 会往同一个 contentWindow 发。
+ * 3. 都没有（直接在浏览器里开 127.0.0.1:39873）就跟系统配色。
+ */
+(function initTheme() {
+  // 先在 <head> 里同步读一遍 hash，尽早就把 data-theme 定下来。
+  // 但脚本在 body 末尾，所以这里补一次；样式表已经按 :root[data-theme] 写好。
+  const initial = themeFromHash();
+  if (initial) {
+    applyTheme(initial);
+  } else {
+    // 没有 magpie 主题就跟系统配色。亮色也要显式写 data-theme，
+    // 这样 :root[data-theme="dark"] 的规则不会因为属性缺失而含糊。
+    const dark = Boolean(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    applyTheme({ dark });
+  }
+
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || typeof m !== "object" || m.magpie !== 1) return;
+    if (m.event === "theme" && m.data) {
+      // magpie 给了主题就不再跟系统配色
+      window.__magpieThemed = true;
+      applyTheme(m.data);
+    }
+  });
+
+  // 系统配色变化（只在没有 magpie 主题时生效）
+  if (window.matchMedia) {
+    try {
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (ev) => {
+        // magpie 已经给过主题就别听系统的
+        if (window.__magpieThemed) return;
+        applyTheme({ dark: ev.matches });
+      });
+    } catch {}
+  }
+})();
 
 async function api(path, body) {
   const opt = {
