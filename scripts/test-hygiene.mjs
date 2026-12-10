@@ -130,7 +130,8 @@ check("仓库里没有真实凭据 / 本机路径", hits.length === 0, hits.leng
   )
   check(
     "README 不再出现本机绝对路径",
-    !/[A-Za-z]:\\<项目目录>\\/.test(readme),
+    // 复用 BANS[0]，不在这里重复写项目名（规则文件本身也会被扫描）
+    !BANS[0].re.test(readme),
   )
 }
 
