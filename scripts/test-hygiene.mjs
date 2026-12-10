@@ -71,9 +71,8 @@ const BANS = [
   { re: new RegExp(join("13874", "928130")), why: "真实账号" },
   { re: new RegExp(join("17010", "112059")), why: "真实账号" },
   { re: new RegExp(join("9572", "9012")), why: "真实账号" },
-  // 真实邮箱
-  { re: new RegExp(join("<邮箱前缀>", "@qq\\.com")), why: "真实邮箱" },
-  { re: new RegExp(join("2438926", "613@qq\\.com")), why: "真实邮箱" },
+  // 个人 QQ 邮箱 —— 规则里不写具体地址，否则规则本身就成了泄露源
+  { re: /[A-Za-z0-9._%+-]+@qq\.com/, why: "真实邮箱" },
   // 真实 uid 前缀（示例里应该用假的）
   { re: new RegExp(join("pu-01a2", "375e-4541")), why: "真实 uid" },
   { re: new RegExp(join("pu-01a2", "587e-5c4c")), why: "真实 uid" },
@@ -81,9 +80,9 @@ const BANS = [
   { re: new RegExp(join("pu-01a2", "5920-a174")), why: "真实 uid" },
   // 真 JWT：三段 base64url，头里必然有 eyJ
   { re: new RegExp(join("eyJ", "[A-Za-z0-9_-]{20,}\\.", "eyJ", "[A-Za-z0-9_-]{20,}\\.", "[A-Za-z0-9_-]{10,}")), why: "真实 JWT" },
-  // 短信 API token
-  { re: new RegExp(join("<接码域名>", "\\.xyz")), why: "真实 API 地址" },
-  // 代理凭据
+  // 接码平台记录接口 —— 同样只写路径特征，不写域名
+  { re: /\/api\/v1\/smpp\/record\?token=/, why: "接码 API" },
+  // 代理凭据：域名里带这些标记且后面跟端口和密码
   { re: new RegExp(join("(", "22ip", "|", "jlip", ")\\.cc:\\d+\\|")), why: "代理凭据" },
 ]
 
