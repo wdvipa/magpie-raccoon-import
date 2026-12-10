@@ -28,3 +28,6 @@ cb-debug.log
 .DS_Store
 Thumbs.db
 *.swp
+.git-commit-msg.tmp
+.tmp-test/
+.tmp-t2/

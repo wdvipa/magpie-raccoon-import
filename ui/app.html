@@ -316,12 +316,40 @@ $("btnImport").onclick = async () => {
   }
 };
 
+// 不用 confirm() —— magpie 页面的 CSP 是
+//   sandbox allow-scripts        (internal/gui/pluginpage.go: pagePolicy)
+// 没有 allow-modals，confirm/alert/prompt 在这类沙箱里被静默拦掉：
+// 不弹窗、也不返回 true，点按钮就「没反应」。
+// 改成两次点击确认：第一次变文案，3 秒内再点才真的发请求。
+let resetTimer = 0;
+
 $("btnReset").onclick = async () => {
-  if (!confirm("清空导入记录？清空后可以重新导入同一批账号。")) return;
+  const btn = $("btnReset");
+
+  if (!resetTimer) {
+    btn.textContent = "再点一次确认";
+    btn.style.borderColor = "var(--err)";
+    btn.style.color = "var(--err)";
+    resetTimer = setTimeout(() => {
+      resetTimer = 0;
+      btn.textContent = "清空导入记录";
+      btn.style.borderColor = "";
+      btn.style.color = "";
+    }, 3000);
+    return;
+  }
+
+  clearTimeout(resetTimer);
+  resetTimer = 0;
+  btn.textContent = "清空导入记录";
+  btn.style.borderColor = "";
+  btn.style.color = "";
+
   hide("inMsg");
   try {
     const d = await api("api/reset", {});
     show("inMsg", "ok", d.message || "已清空");
+    await loadAccounts();
   } catch (e) {
     show("inMsg", "err", String(e.message || e));
   }

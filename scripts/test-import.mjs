@@ -62,6 +62,7 @@ const env = {
   RACCOON_TEST_DIR: dir,
   MAGPIE_CLI: path.join(ROOT, "scripts", "_fake-magpie.mjs"),
   FAKE_MAGPIE_LOG: fakeLog,
+  FAKE_MAGPIE_DIR: dir,
 }
 // MAGPIE_CLI 直接指向 .mjs：lib/cli.mjs 见到 .mjs 会用当前 node 跑它。
 // 不做 .cmd 垫片 —— 路径里带中文时 Windows 的 cmd 会报「系统找不到指定的路径」。
@@ -102,7 +103,7 @@ const ACCOUNT = JSON.stringify([
   const before = existsSync(fakeLog) ? readFileSync(fakeLog, "utf8").split("\n").filter(Boolean).length : 0
   const r = await req(PORT, "/api/import", { method: "POST", token, body: { text: ACCOUNT } })
   const after = existsSync(fakeLog) ? readFileSync(fakeLog, "utf8").split("\n").filter(Boolean).length : 0
-  check("重复导入提示已导入", /导入过/.test(r.json?.message || ""), r.json?.message)
+  check("重复导入提示已在列表里", /都已经在 magpie 账号列表里/.test(r.json?.message || ""), r.json?.message)
   check("重复导入没再调 CLI", after === before, `before=${before} after=${after}`)
 }
 
