@@ -198,10 +198,21 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
 <script>
 const TOKEN = "__AB_TOKEN__";
 const PORT = "__AB_PORT__";
-// 用相对地址：页面可能从 127.0.0.1:port 打开，也可能经 magpie 的
-// service 代理（web 端）打开。写死 127.0.0.1:PORT 会在后者下变成跨域，
-// 浏览器直接 Failed to fetch。
-const base = "";
+// 这个页面会在两种地址下打开，接口路径必须两种都对：
+//
+//   1. 本机直连：http://127.0.0.1:39873/app.html
+//   2. 经 magpie 反向代理（远程面板 / magpie web）：
+//      http://<host>:<magpie端口>/_magpie/plugin/<tok>/_magpie/service/app.html
+//      —— internal/gui/pageservice.go: servePageService，代理到 127.0.0.1:39873
+//
+// 所以路径**不能**以 / 开头：
+//   "/api/state" → 情况 1 是 127.0.0.1:39873/api/state      ✅
+//                  情况 2 是 <host>:3430/api/state            ❌ 打到 magpie 自己的 API
+//                     （magpie 的预检直接 401，页面上就是 Request URL ...:3430/api/state）
+//   "api/state"  → 情况 1 是 127.0.0.1:39873/api/state      ✅
+//                  情况 2 是 .../_magpie/service/api/state    ✅ 代理会剥掉前缀
+//
+// 用 <base> 也行，但相对路径更简单、不依赖文档 URL 的细节。
 
 const $ = (id) => document.getElementById(id);
 
@@ -224,7 +235,8 @@ async function api(path, body) {
     opt.headers["content-type"] = "application/json";
     opt.body = JSON.stringify(body);
   }
-  const res = await fetch(base + path, opt);
+  // path 形如 "api/state"：不加前导斜杠，交给浏览器按当前文档地址解析
+  const res = await fetch(path, opt);
   const text = await res.text();
   let data;
   try {
@@ -251,7 +263,7 @@ $("btnParse").onclick = async () => {
   if (!text) return show("inMsg", "warn", "先粘贴账号 JSON");
   $("btnParse").disabled = true;
   try {
-    const d = await api("/api/parse", { text });
+    const d = await api("api/parse", { text });
     if (!d.count) {
       $("preview").innerHTML = "";
       return show("inMsg", "warn", "没有解析出账号：至少需要一条含 tk / at / access_token 的记录");
@@ -285,7 +297,7 @@ $("btnImport").onclick = async () => {
   $("btnImport").disabled = true;
   $("inStatus").textContent = "导入中…";
   try {
-    const d = await api("/api/import", { text });
+    const d = await api("api/import", { text });
     const bad = (d.results || []).filter((r) => !r.ok);
     show("inMsg", d.imported ? "ok" : "warn", d.message);
     if (d.hint) {
@@ -308,7 +320,7 @@ $("btnReset").onclick = async () => {
   if (!confirm("清空导入记录？清空后可以重新导入同一批账号。")) return;
   hide("inMsg");
   try {
-    const d = await api("/api/reset", {});
+    const d = await api("api/reset", {});
     show("inMsg", "ok", d.message || "已清空");
   } catch (e) {
     show("inMsg", "err", String(e.message || e));
@@ -321,7 +333,7 @@ let lastExport = null;
 
 async function loadAccounts() {
   try {
-    const d = await api("/api/accounts");
+    const d = await api("api/accounts");
     const list = d.accounts || [];
     $("accCount").textContent = `${list.length} 个账号`;
     if (!list.length) {
@@ -352,7 +364,7 @@ $("btnExport").onclick = async () => {
   hide("outMsg");
   $("btnExport").disabled = true;
   try {
-    const d = await api("/api/export", {
+    const d = await api("api/export", {
       format: $("fmt").value,
       all: $("allAcc").checked,
     });
@@ -409,7 +421,7 @@ function esc(s) {
 
 (async () => {
   try {
-    const st = await api("/api/state");
+    const st = await api("api/state");
     document.title = "小浣熊导入/导出";
     if (!st.ok) show("inMsg", "warn", "读取 magpie 配置失败：" + (st.error || ""));
   } catch (e) {
