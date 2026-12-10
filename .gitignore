@@ -1,0 +1,30 @@
+# 依赖
+node_modules/
+bun.lock
+bun.lockb
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# 本地配置与敏感数据
+*.local.json
+raccoon-import-state.json
+账号.json
+完整.json
+全部.json
+raccoon-accounts-*.json
+raccoon-accounts-full-*.json
+session*.json
+token*.txt
+
+# 测试产物
+test/
+*.log
+cb-debug.log
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

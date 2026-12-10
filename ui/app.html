@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小浣熊导入/导出</title>
+<link rel="icon" href="raccoon.ico">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --card: #fff;
+  --line: #e3e6ea;
+  --text: #25303f;
+  --muted: #7b8794;
+  --brand: #0b7a5a;
+  --brand-soft: #e6f5f0;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --err: #b91c1c;
+  --err-soft: #fee2e2;
+  --ok: #047857;
+  --ok-soft: #d1fae5;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 20px;
+  font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+header img { width: 26px; height: 26px; }
+header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+header .ver { margin-left: auto; font-size: 12px; color: var(--muted); }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.card h2 {
+  font-size: 14px;
+  margin: 0 0 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card h2 .badge {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  background: var(--bg);
+  border-radius: 20px;
+  padding: 1px 8px;
+}
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row + .row { margin-top: 10px; }
+textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: 12px/1.55 ui-monospace, Consolas, "Courier New", monospace;
+  color: var(--text);
+  background: #fcfdfe;
+  resize: vertical;
+}
+textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+button {
+  font: inherit;
+  padding: 7px 16px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  transition: .15s;
+}
+button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+button.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) { filter: brightness(1.1); color: #fff; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.status { font-size: 12px; color: var(--muted); }
+.msg { margin-top: 10px; padding: 9px 12px; border-radius: 7px; font-size: 13px; display: none; }
+.msg.show { display: block; }
+.msg.ok { background: var(--ok-soft); color: var(--ok); }
+.msg.err { background: var(--err-soft); color: var(--err); }
+.msg.warn { background: var(--warn-soft); color: var(--warn); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td {
+  text-align: left;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+tr:last-child td { border-bottom: none; }
+td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.off { background: var(--err-soft); color: var(--err); }
+.tag.plan { background: var(--brand-soft); color: var(--brand); }
+.empty { color: var(--muted); font-size: 13px; padding: 14px 0; text-align: center; }
+.label { font-size: 12px; color: var(--muted); }
+pre.out {
+  margin: 10px 0 0;
+  padding: 12px;
+  background: #1e2530;
+  color: #d6e2f0;
+  border-radius: 8px;
+  font: 11.5px/1.6 ui-monospace, Consolas, monospace;
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre;
+}
+select {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+}
+label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<header>
+  <img src="raccoon.ico" alt="">
+  <h1>小浣熊导入 / 导出</h1>
+  <span class="ver">v__AB_VERSION__</span>
+</header>
+
+<!-- 导入 -->
+<section class="card">
+  <h2>导入账号 <span class="badge">两种格式都行</span></h2>
+  <p class="label" style="margin:0 0 10px">
+    粘贴账号 JSON：精简列表
+    <code>[{"区号":"+852","账号":"00000000","tk":"eyJ..."}]</code>
+    或完整账号包 <code>{"phone":"...","at":"...","rt":"...","points":{...}}</code>。
+    也支持数组、JSONL、<code>file:路径</code>。
+  </p>
+  <textarea id="inText" placeholder='[
+  {
+    "区号": "+852",
+    "账号": "00000000",
+    "密码": "Ahsn@3643Hj",
+    "积分": 6000,
+    "有效期": "2027-01-01T00:00:00Z",
+    "tk": "eyJhbGciOi..."
+  }
+]'></textarea>
+  <div class="row" style="margin-top:10px">
+    <button id="btnParse">解析预览</button>
+    <button id="btnImport" class="primary">导入</button>
+    <button id="btnReset">清空导入记录</button>
+    <span class="status" id="inStatus"></span>
+  </div>
+  <div class="msg" id="inMsg"></div>
+  <div id="preview"></div>
+</section>
+
+<!-- 导出 -->
+<section class="card">
+  <h2>导出账号 <span class="badge" id="accCount">—</span></h2>
+  <div class="row">
+    <select id="fmt">
+      <option value="a">格式 A：精简列表（区号/账号/密码/积分/有效期/tk）</option>
+      <option value="b">格式 B：完整账号包（at/rt/ck/points…）</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="allAcc"> 含已失效账号</label>
+    <button id="btnRefresh">刷新列表</button>
+    <button id="btnExport" class="primary">导出</button>
+    <button id="btnCopy">复制</button>
+    <button id="btnDownload">下载</button>
+  </div>
+  <div class="msg" id="outMsg"></div>
+  <div id="accList" style="margin-top:12px"></div>
+  <pre class="out" id="outText" style="display:none"></pre>
+</section>
+
+<script>
+const TOKEN = "__AB_TOKEN__";
+const PORT = "__AB_PORT__";
+const base = `http://127.0.0.1:${PORT}`;
+
+const $ = (id) => document.getElementById(id);
+
+function show(id, kind, text) {
+  const el = $(id);
+  el.className = "msg show " + kind;
+  el.textContent = text;
+}
+function hide(id) {
+  const el = $(id);
+  el.className = "msg";
+}
+
+async function api(path, body) {
+  const opt = {
+    method: body ? "POST" : "GET",
+    headers: { "x-ab-token": TOKEN },
+  };
+  if (body) {
+    opt.headers["content-type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const res = await fetch(base + path, opt);
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("服务返回了非 JSON：" + text.slice(0, 120));
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const fmtTime = (ms) => {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toISOString().slice(0, 10);
+};
+
+// ---------------------------------------------------------------- 导入
+
+$("btnParse").onclick = async () => {
+  hide("inMsg");
+  const text = $("inText").value.trim();
+  if (!text) return show("inMsg", "warn", "先粘贴账号 JSON");
+  $("btnParse").disabled = true;
+  try {
+    const d = await api("/api/parse", { text });
+    if (!d.count) {
+      $("preview").innerHTML = "";
+      return show("inMsg", "warn", "没有解析出账号：至少需要一条含 tk / at / access_token 的记录");
+    }
+    const rows = d.accounts.map((a) => `
+      <tr>
+        <td>${esc(a.name)}</td>
+        <td class="mono">${esc(a.area || "")} ${esc(a.phone || "")}</td>
+        <td>${a.points == null ? "—" : a.points}</td>
+        <td>${fmtTime(a.expires)}</td>
+        <td>${a.hasRefresh ? '<span class="tag ok">有</span>' : '<span class="tag plan">无</span>'}</td>
+        <td class="mono">${esc((a.uid || "").slice(-12))}</td>
+      </tr>`).join("");
+    $("preview").innerHTML = `
+      <table style="margin-top:12px">
+        <thead><tr><th>名称</th><th>账号</th><th>积分</th><th>有效期</th><th>refresh</th><th>uid</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    show("inMsg", "ok", `解析出 ${d.count} 个账号`);
+  } catch (e) {
+    show("inMsg", "err", String(e.message || e));
+  } finally {
+    $("btnParse").disabled = false;
+  }
+};
+
+$("btnImport").onclick = async () => {
+  hide("inMsg");
+  const text = $("inText").value.trim();
+  if (!text) return show("inMsg", "warn", "先粘贴账号 JSON");
+  $("btnImport").disabled = true;
+  $("inStatus").textContent = "导入中…";
+  try {
+    const d = await api("/api/import", { text });
+    const bad = (d.results || []).filter((r) => !r.ok);
+    show("inMsg", d.imported ? "ok" : "warn", d.message);
+    if (d.hint) {
+      const el = $("inMsg");
+      el.textContent += "  " + d.hint;
+    }
+    if (bad.length) {
+      $("inMsg").textContent += "  失败：" + bad.map((r) => r.name + "(" + r.note + ")").join("，");
+    }
+    await loadAccounts();
+  } catch (e) {
+    show("inMsg", "err", String(e.message || e));
+  } finally {
+    $("btnImport").disabled = false;
+    $("inStatus").textContent = "";
+  }
+};
+
+$("btnReset").onclick = async () => {
+  if (!confirm("清空导入记录？清空后可以重新导入同一批账号。")) return;
+  hide("inMsg");
+  try {
+    const d = await api("/api/reset", {});
+    show("inMsg", "ok", d.message || "已清空");
+  } catch (e) {
+    show("inMsg", "err", String(e.message || e));
+  }
+};
+
+// ---------------------------------------------------------------- 导出
+
+let lastExport = null;
+
+async function loadAccounts() {
+  try {
+    const d = await api("/api/accounts");
+    const list = d.accounts || [];
+    $("accCount").textContent = `${list.length} 个账号`;
+    if (!list.length) {
+      $("accList").innerHTML = '<div class="empty">magpie 里还没有小浣熊账号</div>';
+      return;
+    }
+    const rows = list.map((a) => `
+      <tr>
+        <td>${esc(a.label || a.accountId)}</td>
+        <td>${a.on ? '<span class="tag ok">启用</span>' : '<span class="tag off">停用</span>'}</td>
+        <td>${a.plan ? `<span class="tag plan">${esc(a.plan)}</span>` : "—"}</td>
+        <td>${fmtTime(a.expires)}</td>
+        <td class="mono">${esc((a.uid || "").slice(-12))}</td>
+      </tr>`).join("");
+    $("accList").innerHTML = `
+      <table>
+        <thead><tr><th>账号</th><th>状态</th><th>套餐</th><th>到期</th><th>uid</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  } catch (e) {
+    $("accList").innerHTML = `<div class="empty">读取失败：${esc(String(e.message || e))}</div>`;
+  }
+}
+
+$("btnRefresh").onclick = loadAccounts;
+
+$("btnExport").onclick = async () => {
+  hide("outMsg");
+  $("btnExport").disabled = true;
+  try {
+    const d = await api("/api/export", {
+      format: $("fmt").value,
+      all: $("allAcc").checked,
+    });
+    lastExport = d;
+    $("outText").style.display = "block";
+    $("outText").textContent = d.text.length > 20000
+      ? d.text.slice(0, 20000) + `\n\n…（共 ${d.count} 个账号，${d.text.length} 字符，已截断预览，请用「复制」或「下载」取全文）`
+      : d.text;
+    show("outMsg", "ok", `已导出 ${d.count} 个账号（格式 ${d.format.toUpperCase()}），文件名 ${d.filename}`);
+  } catch (e) {
+    show("outMsg", "err", String(e.message || e));
+  } finally {
+    $("btnExport").disabled = false;
+  }
+};
+
+$("btnCopy").onclick = async () => {
+  if (!lastExport) return show("outMsg", "warn", "先点「导出」");
+  try {
+    await navigator.clipboard.writeText(lastExport.text);
+    show("outMsg", "ok", "已复制到剪贴板");
+  } catch {
+    // 沙箱里可能没有剪贴板权限，退回选中文本
+    const r = document.createRange();
+    r.selectNodeContents($("outText"));
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    show("outMsg", "warn", "剪贴板不可用，已选中文本，请按 Ctrl+C");
+  }
+};
+
+$("btnDownload").onclick = () => {
+  if (!lastExport) return show("outMsg", "warn", "先点「导出」");
+  const blob = new Blob([lastExport.text], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = lastExport.filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  show("outMsg", "ok", `已下载 ${lastExport.filename}`);
+};
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// ---------------------------------------------------------------- 启动
+
+(async () => {
+  try {
+    const st = await api("/api/state");
+    document.title = "小浣熊导入/导出";
+    if (!st.ok) show("inMsg", "warn", "读取 magpie 配置失败：" + (st.error || ""));
+  } catch (e) {
+    show("inMsg", "err", "连不上本地服务：" + String(e.message || e));
+  }
+  await loadAccounts();
+})();
+</script>
+</body>
+</html>

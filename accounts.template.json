@@ -1,0 +1,18 @@
+[
+  {
+    "_说明": "格式 A：精简列表。区号 / 账号 / 密码 / 积分 / 有效期 / tk。只有 tk 是必需的。这条 _说明 会被忽略，删掉也行。",
+    "区号": "+852",
+    "账号": "00000000",
+    "密码": "Ahsn@3643Hj",
+    "积分": 6000,
+    "有效期": "2027-01-01T00:00:00Z",
+    "tk": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaWQiOiJzZXMtMDFhMjU4OGItZjkxMS03MjBiLThhNDUtMzU2MzYyMzQzMjk3IiwidmVyIjowLCJpc3MiOiJ4aWFvaHVhbnhpb25nLmNvbS9pYW0iLCJzdWIiOiJwdS0wMWEyNTg3ZS01YzRjLTdlMzQtOWQzYS0xZjhhNjUwMjRkY2IiLCJhdWQiOlsieGlhb2h1YW54aW9uZy5jb20iXSwiZXhwIjoxNzk5MzczODk4LCJuYmYiOjE3OTY3ODE4OTMsImlhdCI6MTc5Njc4MTg5OCwianRpIjoiYWstMDFhMjU4OGItZjkxMi03MGViLTkyMGYtN2E5MzVmMjk2NTU1In0.tDyYPQFyr30t9E4lZMjaYHzWYsZdR7Rh9emGTUSJ4fs"
+  },
+  {
+    "_说明": "大陆号码：区号写 +86 或省略（11 位 1 开头会自动识别）；账号写纯号码即可。",
+    "区号": "+86",
+    "账号": "13800138000",
+    "密码": "Yy.123456",
+    "tk": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaWQiOiJzZXMtMDFhMjU5MjAtYWVjOS03NDBhLTkzNjQtMTVkYjNiOTc4Nzg0IiwidmVyIjowLCJpc3MiOiJ4aWFvaHVhbnhpb25nLmNvbS9pYW0iLCJzdWIiOiJwdS0wMWEyNTkyMC1hMTc0LTcyMDMtYTVhYS00YTIxNjRjZDBkODUiLCJhdWQiOlsieGlhb2h1YW54aW9uZy5jb20iXSwiZXhwIjoxNzk5MzgzNjQzLCJuYmYiOjE3OTY3OTE2MzgsImlhdCI6MTc5Njc5MTY0MywianRpIjoiYWstMDFhMjU5MjAtYWVjYS03NThmLWE1MjgtOWRkZmRkMmQyNDFiIn0.TGpY9uXZQDLzQPLRyh0ODv2BmFkB8Ixi7UgCwlu8zYY"
+  }
+]

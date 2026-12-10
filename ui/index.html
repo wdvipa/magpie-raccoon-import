@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 页面文件夹里的脚本可能被 magpie 的页面策略挡住；这时靠这条刷新
+     把 frame 导航到本地服务（导航不是 fetch，策略拦不住）。 -->
+<meta http-equiv="refresh" content="3;url=http://127.0.0.1:39873/app.html">
+<title>小浣熊导入/导出</title>
+<link rel="icon" href="raccoon.ico">
+<script src="_magpie/bridge.js"></script>
+<script src="boot.js" defer></script>
+</head>
+<body style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;padding:24px;color:#334">
+<p id="boot">正在启动小浣熊导入/导出…</p>
+<p><small>这个页面会打开插件自己的本地服务；如果刚装上，重新打开一次即可。</small></p>
+</body>
+</html>

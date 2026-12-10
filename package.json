@@ -1,0 +1,55 @@
+{
+  "name": "magpie-raccoon-import",
+  "displayName": "小浣熊导入/导出插件",
+  "version": "0.2.0",
+  "description": "magpie 的商汤小浣熊插件：批量导入/导出账号（区号/账号/tk 精简列表，或含 at/rt/ck/points 的完整账号包），并提供独立的导入导出页面",
+  "type": "module",
+  "main": "./host.mjs",
+  "exports": {
+    ".": "./host.mjs"
+  },
+  "files": [
+    "host.mjs",
+    "lib",
+    "vendor",
+    "ui",
+    "scripts",
+    "accounts.template.json",
+    "README.md"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "raccoon",
+    "sensetime",
+    "xiaohuanxiong",
+    "batch-import",
+    "export"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1",
+    "page": {
+      "title": "小浣熊导入/导出",
+      "titles": {
+        "zh": "小浣熊导入/导出",
+        "zh-TW": "小浣熊匯入/匯出",
+        "en": "Raccoon Import / Export"
+      },
+      "file": "ui/index.html",
+      "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1",
+      "service": {
+        "port": 39873,
+        "option": "port"
+      }
+    },
+    "permissions": []
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "homepage": "https://github.com/magpie-community/plugins/tree/main/packages/raccoon",
+  "raccoonImport": {
+    "targetProvider": "raccoon"
+  }
+}
