@@ -1,5 +1,44 @@
 # 更新记录
 
+## 0.4.1
+
+### 文档：安装命令改用 GitHub 地址
+
+README 里的安装、`plugin use`、排障示例原来都写的是**本机绝对路径**，
+别人复制过去用不了。改成 GitHub 地址：
+
+```bash
+magpie plugin add github:wdvipa/magpie-raccoon-import
+magpie plugin use github:wdvipa/magpie-raccoon-import raccoon
+```
+
+另附一段 `./magpie` 的本地安装写法（改代码时用）。
+
+### 清理：示例里的真实数据
+
+示例和注释里混进了真实测试账号、密码、token、uid：
+
+- `README.md`、`accounts.template.json`、`lib/accounts.mjs`、
+  `lib/export.mjs`、`lib/auth.mjs`、`host.mjs`、`ui/app.html`
+  里的账号换成 `51234567` / `13800138000`，密码换成 `your-password`
+- token 换成占位符，uid 换成假的 `pu-01a2bc34-...`
+
+### 新：`scripts/test-hygiene.mjs`
+
+防止以后再混进去。检查项：
+
+- 本机绝对路径（Windows 盘符下的项目目录、用户目录）
+- 真实测试账号（11 个手机号）
+- 真实邮箱、真实 uid 前缀
+- 真 JWT（`eyJ...` 三段）
+- 短信 API 地址、代理凭据
+- 模板里的 tk 必须是占位
+- README 的安装命令必须是 GitHub 地址
+
+规则本身用数组拼接，避免匹配到自己的规则定义（这个文件也在扫描
+范围里）。反向测过：故意往 README 里写真实账号和本机路径，
+两项都能抓到。
+
 ## 0.4.0
 
 ### 新：批量导入显示进度

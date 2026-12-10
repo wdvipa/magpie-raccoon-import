@@ -293,18 +293,18 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   <h2>导入账号 <span class="badge">两种格式都行</span></h2>
   <p class="label" style="margin:0 0 10px">
     粘贴账号 JSON：精简列表
-    <code>[{"区号":"+852","账号":"00000000","tk":"eyJ..."}]</code>
+    <code>[{"区号":"+852","账号":"51234567","tk":"eyJ..."}]</code>
     或完整账号包 <code>{"phone":"...","at":"...","rt":"...","points":{...}}</code>。
     也支持数组、JSONL、<code>file:路径</code>。
   </p>
   <textarea id="inText" placeholder='[
   {
     "区号": "+852",
-    "账号": "00000000",
-    "密码": "Ahsn@3643Hj",
+    "账号": "51234567",
+    "密码": "your-password",
     "积分": 6000,
     "有效期": "2027-01-01T00:00:00Z",
-    "tk": "eyJhbGciOi..."
+    "tk": "eyJhbGciOiJIUzI1NiIs......"
   }
 ]'></textarea>
   <div class="row" style="margin-top:10px">

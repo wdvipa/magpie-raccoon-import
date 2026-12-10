@@ -14,14 +14,21 @@ magpie 的 **商汤小浣熊（`xiaohuanxiong.com`）** 插件，在社区插件
 ## 装
 
 ```bash
-magpie plugin add "D:\<项目目录>\项目\小浣熊\magpie"
-magpie plugin use "D:\<项目目录>\项目\小浣熊\magpie" raccoon
+magpie plugin add github:wdvipa/magpie-raccoon-import
+magpie plugin use github:wdvipa/magpie-raccoon-import raccoon
+```
+
+从本地目录装也行（改代码时方便）：
+
+```bash
+magpie plugin add ./magpie
+magpie plugin use ./magpie raccoon
 ```
 
 装完 `magpie plugin list` 应该看到：
 
 ```
-D:\<项目目录>\项目\小浣熊\magpie  on
+github:wdvipa/magpie-raccoon-import (magpie-raccoon-import 0.4.0)  on
   page  小浣熊导入/导出 (runs a local service ...)
   raccoon (商汤小浣熊, 15 models)  signed in as ...
 ```
@@ -134,8 +141,8 @@ magpie plugin login raccoon
 [
   {
     "区号": "+852",
-    "账号": "00000000",
-    "密码": "Ahsn@3643Hj",
+    "账号": "51234567",
+    "密码": "your-password",
     "积分": 6000,
     "有效期": "2027-01-01T00:00:00Z",
     "tk": "eyJhbGciOiJIUzI1NiIs..."
@@ -145,7 +152,7 @@ magpie plugin login raccoon
 
 - **只有 `tk` 是必需的**
 - `区号` 省略时：11 位 `1` 开头按 `+86`，8 位按 `+852`
-- `账号` 可写 `+852 00000000`、`00000000` 或纯号码
+- `账号` 可写 `+852 51234567`、`51234567` 或纯号码
 - `密码` / `积分` / `有效期` 可选；`有效期` 留空则取 JWT 的 `exp`
 
 ### 格式 B：完整账号包
@@ -156,7 +163,7 @@ magpie plugin login raccoon
 {
   "phone": "13800138000",
   "login_account": "13800138000",
-  "password": "Yy.123456",
+  "password": "your-password",
   "uid": "pu-01a2bc34-5678-90de-f012-3456789abcde",
   "nickname": "13800138000",
   "at": "<access_token>",
@@ -358,10 +365,10 @@ token 过期了。先 `--dry-run` 看能不能解析；能解析但导入失败�
 默认按 `uid` 跳过。要重导先 `--reset`，或在页面上点「清空导入记录」。
 
 **批量导入不见了**
-本插件没在 serve `raccoon`：
+本插件没有在 serve `raccoon`：
 
 ```bash
-magpie plugin use "D:\<项目目录>\项目\小浣熊\magpie" raccoon
+magpie plugin use github:wdvipa/magpie-raccoon-import raccoon
 ```
 
 ---

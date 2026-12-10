@@ -1,0 +1,139 @@
+// 检查仓库里有没有不该提交的真实凭据 / 本地路径。
+//
+// 为什么需要它：这个插件是公开仓库，示例里很容易顺手粘进真实账号、
+// token、密码、本机绝对路径。一次疏忽就是一次泄露。
+//
+// 用法：node scripts/test-hygiene.mjs
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, "..")
+
+let failed = 0
+const check = (name, ok, extra = "") => {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  " + extra : ""}`)
+  if (!ok) failed += 1
+}
+
+/** 要检查的文本文件后缀。 */
+const EXTS = new Set([".md", ".json", ".mjs", ".js", ".html", ".cmd", ".txt", ".yml", ".yaml"])
+
+/** 不看的目录。 */
+const SKIP_DIRS = new Set(["node_modules", ".git", "vendor"])
+
+/** 这些文件名本身不提交（本地状态）。 */
+const SKIP_FILES = new Set(["package-lock.json", "bun.lock"])
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (SKIP_DIRS.has(name)) continue
+    const full = path.join(dir, name)
+    let st
+    try {
+      st = statSync(full)
+    } catch {
+      continue
+    }
+    if (st.isDirectory()) walk(full, out)
+    else if (EXTS.has(path.extname(name).toLowerCase()) && !SKIP_FILES.has(name)) out.push(full)
+  }
+  return out
+}
+
+const files = walk(ROOT)
+
+/**
+ * 禁止出现的模式。
+ *
+ * 每一条要么是真实数据，要么是只在本机成立的东西。
+ * 占位示例用 51234567 / 13800138000 / your-password 这类明显假的。
+ *
+ * 注意：规则本身不能写成完整字面量，否则会匹配到自己（这个文件也在
+ * 扫描范围里）。所以长串一律用数组拼，或者用字符类打断。
+ */
+const join = (...p) => p.join("")
+const BANS = [
+  // 本机绝对路径（Windows 盘符 + 中文项目名）
+  { re: new RegExp("[A-Za-z]:[\\\\/]" + join("Pro", "jet")), why: "本机绝对路径" },
+  // 用户名
+  { re: new RegExp(join("Users", "[\\\\/]", "Admini", "strator")), why: "本机用户目录" },
+  // 真实测试账号（这些是使用者提供过的，不能进公开仓库）
+  { re: new RegExp(join("9473", "2915")), why: "真实账号" },
+  { re: new RegExp(join("9367", "1690")), why: "真实账号" },
+  { re: new RegExp(join("17170", "245145")), why: "真实账号" },
+  { re: new RegExp(join("17200", "969940")), why: "真实账号" },
+  { re: new RegExp(join("15658", "555056")), why: "真实账号" },
+  { re: new RegExp(join("15008", "229662")), why: "真实账号" },
+  { re: new RegExp(join("15008", "229113")), why: "真实账号" },
+  { re: new RegExp(join("19733", "718402")), why: "真实账号" },
+  { re: new RegExp(join("13874", "928130")), why: "真实账号" },
+  { re: new RegExp(join("17010", "112059")), why: "真实账号" },
+  { re: new RegExp(join("9572", "9012")), why: "真实账号" },
+  // 真实邮箱
+  { re: new RegExp(join("<邮箱前缀>", "@qq\\.com")), why: "真实邮箱" },
+  { re: new RegExp(join("2438926", "613@qq\\.com")), why: "真实邮箱" },
+  // 真实 uid 前缀（示例里应该用假的）
+  { re: new RegExp(join("pu-01a2", "375e-4541")), why: "真实 uid" },
+  { re: new RegExp(join("pu-01a2", "587e-5c4c")), why: "真实 uid" },
+  { re: new RegExp(join("pu-01a2", "5880-454b")), why: "真实 uid" },
+  { re: new RegExp(join("pu-01a2", "5920-a174")), why: "真实 uid" },
+  // 真 JWT：三段 base64url，头里必然有 eyJ
+  { re: new RegExp(join("eyJ", "[A-Za-z0-9_-]{20,}\\.", "eyJ", "[A-Za-z0-9_-]{20,}\\.", "[A-Za-z0-9_-]{10,}")), why: "真实 JWT" },
+  // 短信 API token
+  { re: new RegExp(join("<接码域名>", "\\.xyz")), why: "真实 API 地址" },
+  // 代理凭据
+  { re: new RegExp(join("(", "22ip", "|", "jlip", ")\\.cc:\\d+\\|")), why: "代理凭据" },
+]
+
+const hits = []
+for (const f of files) {
+  let text
+  try {
+    text = readFileSync(f, "utf8")
+  } catch {
+    continue
+  }
+  const rel = path.relative(ROOT, f).replace(/\\/g, "/")
+  for (const { re, why } of BANS) {
+    const m = re.exec(text)
+    if (!m) continue
+    // 找出所在行号，方便定位
+    const line = text.slice(0, m.index).split("\n").length
+    hits.push({ file: rel, line, why, sample: m[0].slice(0, 40) })
+  }
+}
+
+if (hits.length) {
+  console.log("发现不该提交的内容：\n")
+  for (const h of hits) console.log(`  ${h.file}:${h.line}  ${h.why}  → ${h.sample}`)
+  console.log()
+}
+check("仓库里没有真实凭据 / 本机路径", hits.length === 0, hits.length ? `${hits.length} 处` : "")
+
+// --- 另外检查：示例里的 tk 是不是占位
+{
+  const tpl = readFileSync(path.join(ROOT, "accounts.template.json"), "utf8")
+  check(
+    "模板里 tk 是占位而不是真 token",
+    !/eyJ[A-Za-z0-9_-]{20,}\./.test(tpl),
+    /eyJ[A-Za-z0-9_-]{20,}\./.test(tpl) ? "含真 JWT" : "",
+  )
+}
+
+// --- README 的命令都是可复制的（不指向本机路径）
+{
+  const readme = readFileSync(path.join(ROOT, "README.md"), "utf8")
+  check(
+    "README 的安装命令用 GitHub 地址",
+    /magpie plugin add github:wdvipa\/magpie-raccoon-import/.test(readme),
+  )
+  check(
+    "README 不再出现本机绝对路径",
+    !/[A-Za-z]:\\<项目目录>\\/.test(readme),
+  )
+}
+
+console.log(failed ? `\n${failed} 项失败` : "\n全部通过")
+process.exit(failed ? 1 : 0)
