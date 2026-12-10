@@ -50,8 +50,11 @@ magpie 对同一个 provider **只采用 serve 它的那个插件的 `auth.metho
 
 输入支持：两种格式、数组、单对象、JSONL、`file:路径`。
 
-> 导入是**同步**的：每个账号会跑一次 `magpie plugin login raccoon`，
-> 一个账号几秒。批次很大时建议用下面的命令行，能看到逐个进度。
+> 每个账号会跑一次 `magpie plugin login raccoon`，一个账号几秒。
+> 导入时有进度：进度条、`已完成 / 总数`、以及
+> 「正在导入第 3 / 12 个：172\*\*\*\*9940」这样的实时提示，
+> 下面还有完整名单，每行标出「导入中…」「✓ 成功」「✗ 失败」。
+> 走的是 SSE 流（`GET /api/import/stream`），所以不用等全部跑完才看到。
 >
 > 「清空导入记录」用两次点击确认，不是弹窗确认——magpie 的页面跑在
 > `sandbox allow-scripts` 里，没有 `allow-modals`，`confirm()` 会被
@@ -274,6 +277,39 @@ magpie/
 页面服务端口可在 magpie 的插件选项里改（默认 `39873`）。
 
 ---
+
+## 页面服务的接口
+
+页面自己用的，也可以拿脚本调。所有接口都在服务根下（默认
+`http://127.0.0.1:39873`），除了 `api/ping` 都要带
+`x-ab-token: <32 位随机>`（token 在 `app.html` 里，每次启动新生成）。
+
+| 接口 | 说明 |
+|---|---|
+| `GET api/ping` | 存活探测，不需要 token。返回 `{ ok, app, version, port }` |
+| `GET api/state` | 版本 / 配置目录 / 账号数 / 记录条数 / 用的哪个 magpie |
+| `GET api/accounts` | magpie 里的小浣熊账号列表 |
+| `POST api/parse` | 只解析不写入：`{ text }` |
+| `POST api/import` | 同步导入，跑完才返回 |
+| `POST api/import/stage` | 暂存待导入文本，返回一次性 `stage` id |
+| `GET api/import/stream` | 带进度的导入（SSE），`?stage=<id>&token=<token>` |
+| `POST api/export` | `{ format: "a" 或 "b", all?: boolean, ids?: [] }` |
+| `POST api/reset` | 清空导入记录 |
+
+`api/import/stream` 是流式的，`curl -N` 能直接看：
+
+```bash
+curl -N "http://127.0.0.1:39873/api/import/stream?stage=<id>&token=<token>"
+```
+
+事件见 [CHANGELOG](CHANGELOG.md#040) 的 0.4.0 一节。
+
+> 注意：这个流用的是查询串 token，因为 `EventSource` 带不了自定义头。
+> 服务只监听回环（除非显式设 `RACCOON_IMPORT_HOST`），token 也是每次
+> 启动新生成的，所以别把带 token 的 URL 贴到公共地方。
+
+---
+
 
 ## 远程面板 / 从别的机器打开
 

@@ -199,6 +199,85 @@ select {
   color: var(--text);
 }
 label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+
+/* ---------------------------------------------------------------- 导入进度 */
+
+.progress {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.progress-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.progress-count {
+  margin-left: auto;
+  font: 12px/1 ui-monospace, Consolas, monospace;
+  color: var(--muted);
+}
+.bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--brand);
+  transition: width .25s ease;
+}
+/* 还在跑的时候让进度条有点动静，即使卡在一个号上也知道没死 */
+.progress[data-running="1"] .bar-fill {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, .35) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: slide 1.4s linear infinite;
+}
+@keyframes slide {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.pg-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 12.5px;
+}
+.pg-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--muted);
+}
+.pg-list li .no {
+  flex: 0 0 42px;
+  font: 11.5px/1 ui-monospace, Consolas, monospace;
+  color: var(--muted);
+  text-align: right;
+}
+.pg-list li .who { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.pg-list li .res { flex: 0 0 auto; font-size: 11.5px; }
+.pg-list li.doing { color: var(--text); font-weight: 500; }
+.pg-list li.doing .res { color: var(--brand); }
+.pg-list li.ok { color: var(--text); }
+.pg-list li.ok .res { color: var(--ok); }
+.pg-list li.bad { color: var(--text); }
+.pg-list li.bad .res { color: var(--err); }
 </style>
 </head>
 <body>
@@ -235,6 +314,18 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
     <span class="status" id="inStatus"></span>
   </div>
   <div class="msg" id="inMsg"></div>
+
+  <!-- 导入进度：批量导入一个账号几秒，几十个就是几分钟，
+       所以要能看到「到第几个、是哪个号」 -->
+  <div class="progress" id="inProgress" hidden>
+    <div class="progress-head">
+      <span id="pgLabel">准备中…</span>
+      <span class="progress-count" id="pgCount"></span>
+    </div>
+    <div class="bar"><div class="bar-fill" id="pgBar"></div></div>
+    <ol class="pg-list" id="pgList"></ol>
+  </div>
+
   <div id="preview"></div>
 </section>
 
@@ -473,27 +564,169 @@ $("btnParse").onclick = async () => {
   }
 };
 
+// ---------------------------------------------------------------- 导入进度
+
+/** 进度面板的状态。 */
+const prog = {
+  total: 0,
+  done: 0,
+  items: new Map(), // i → { li }
+};
+
+function pgReset() {
+  prog.total = 0;
+  prog.done = 0;
+  prog.items.clear();
+  $("pgList").innerHTML = "";
+  $("pgBar").style.width = "0";
+  $("pgLabel").textContent = "准备中…";
+  $("pgCount").textContent = "";
+  $("inProgress").hidden = false;
+  $("inProgress").dataset.running = "1";
+}
+
+function pgFinish(label) {
+  $("inProgress").dataset.running = "0";
+  $("pgLabel").textContent = label;
+}
+
+/** 画（或更新）列表里的一行。i 从 1 开始。 */
+function pgRow(i, name, kind, note) {
+  let li = prog.items.get(i);
+  if (!li) {
+    li = document.createElement("li");
+    li.innerHTML =
+      '<span class="no"></span><span class="who"></span><span class="res"></span>';
+    li.querySelector(".no").textContent = `${i}.`;
+    prog.items.set(i, li);
+    $("pgList").appendChild(li);
+  }
+  const who = li.querySelector(".who");
+  const res = li.querySelector(".res");
+  who.textContent = name || "";
+  who.title = name || "";
+  li.className = kind === "doing" ? "doing" : kind === "ok" ? "ok" : kind === "bad" ? "bad" : "";
+  res.textContent =
+    kind === "doing" ? "导入中…" : kind === "ok" ? "✓ 成功" : kind === "bad" ? "✗ 失败" : "";
+  if (note) res.title = note;
+  // 正在做的滚到可见处
+  if (kind === "doing") li.scrollIntoView({ block: "nearest" });
+}
+
+function pgProgress() {
+  const total = prog.total || 0;
+  const pct = total ? Math.round((prog.done / total) * 100) : 0;
+  $("pgBar").style.width = pct + "%";
+  $("pgCount").textContent = total ? `${prog.done} / ${total}` : "";
+}
+
 $("btnImport").onclick = async () => {
   hide("inMsg");
   const text = $("inText").value.trim();
   if (!text) return show("inMsg", "warn", "先粘贴账号 JSON");
+
   $("btnImport").disabled = true;
   $("inStatus").textContent = "导入中…";
+  pgReset();
+
+  let es = null;
   try {
-    const d = await api("api/import", { text });
-    const bad = (d.results || []).filter((r) => !r.ok);
-    show("inMsg", d.imported ? "ok" : "warn", d.message);
-    if (d.hint) {
-      const el = $("inMsg");
-      el.textContent += "  " + d.hint;
-    }
-    if (bad.length) {
-      $("inMsg").textContent += "  失败：" + bad.map((r) => r.name + "(" + r.note + ")").join("，");
-    }
+    // 账号 JSON 可能几十 KB，塞不进查询串；先暂存到服务端换个 id。
+    const st = await api("api/import/stage", { text });
+    if (!st.stage) throw new Error("服务没有返回暂存 id");
+
+    // EventSource 不能带自定义头，token 走查询串。
+    // 用相对地址：本机直连和经 magpie 代理两种打开方式都对
+    // （前导斜杠会打到 magpie 自己的根，见本文件开头的说明）。
+    es = new EventSource(`api/import/stream?stage=${encodeURIComponent(st.stage)}&token=${encodeURIComponent(TOKEN)}`);
+
+    await new Promise((resolve) => {
+      let settled = false;
+      const finish = (fn) => {
+        if (settled) return;
+        settled = true;
+        try {
+          es.close();
+        } catch {}
+        resolve(fn);
+      };
+
+      es.addEventListener("start", (ev) => {
+        const d = JSON.parse(ev.data);
+        prog.total = Number(d.total) || 0;
+        prog.done = 0;
+        if (!prog.total) {
+          $("pgLabel").textContent = "没有需要导入的账号";
+        } else {
+          $("pgLabel").textContent =
+            `正在导入 ${prog.total} 个账号` +
+            (d.already ? `（${d.already} 个已在列表里，跳过）` : "");
+        }
+        pgProgress();
+
+        // 先把所有账号的名单铺出来，页面一开始就能看到一共哪些号
+        if (Array.isArray(d.names)) {
+          d.names.forEach((n, k) => pgRow(k + 1, n, "wait", ""));
+        }
+      });
+
+      es.addEventListener("item", (ev) => {
+        const d = JSON.parse(ev.data);
+        if (d.state === "start") {
+          pgRow(d.i, d.name, "doing", "");
+          // 「第几个 / 一共几个」+ 当前是哪个号
+          $("pgLabel").textContent = `正在导入第 ${d.i} / ${d.total} 个：${d.name}`;
+          return;
+        }
+        pgRow(d.i, d.name, d.ok ? "ok" : "bad", d.note || "");
+        prog.done = d.i;
+        pgProgress();
+      });
+
+      es.addEventListener("end", (ev) => {
+        const d = JSON.parse(ev.data);
+        pgFinish(d.message || "完成");
+        show("inMsg", d.imported ? "ok" : "warn", d.message || "完成");
+        const bad = (d.results || []).filter((r) => !r.ok);
+        if (bad.length) {
+          $("inMsg").textContent +=
+            "  失败：" + bad.map((r) => r.name + "（" + r.note + "）").join("，");
+        }
+        finish(true);
+      });
+
+      es.addEventListener("error", (ev) => {
+        // 服务推的 error 事件带 data；连接层错误没有
+        let msg = "导入中断";
+        if (ev.data) {
+          try {
+            msg = JSON.parse(ev.data).message || msg;
+          } catch {}
+        }
+        pgFinish(msg);
+        show("inMsg", "err", msg);
+        finish(false);
+      });
+
+      // 连接层失败（服务挂了、代理断流）：EventSource 会自动重连，
+      // 但我们的 stage 是一次性的，重连也没用，所以直接收尾。
+      es.onerror = () => {
+        if (!settled) {
+          pgFinish("连接中断");
+          show("inMsg", "err", "与服务断开，导入可能未完成。刷新页面看看账号列表。");
+        }
+        finish(false);
+      };
+    });
+
     await loadAccounts();
   } catch (e) {
+    pgFinish("失败");
     show("inMsg", "err", String(e.message || e));
   } finally {
+    try {
+      es?.close();
+    } catch {}
     $("btnImport").disabled = false;
     $("inStatus").textContent = "";
   }

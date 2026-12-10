@@ -1,5 +1,53 @@
 # 更新记录
 
+## 0.4.0
+
+### 新：批量导入显示进度
+
+一个账号要跑一次 `magpie plugin login`，几秒；批量几十个就是几分钟。
+原来页面只有一个「导入中…」，看不出到哪一步、是不是卡住了。
+
+现在导入时显示：
+
+- 进度条 + `已完成 / 总数`
+- 「正在导入第 3 / 12 个：172****9940」—— 实时更新到当前这个号
+- 完整名单列表，每个号一行，标出「导入中…」「✓ 成功」「✗ 失败」，
+  失败的那条鼠标悬停能看到原因
+- 进度条在跑的时候有流动动画，即使卡在一个号上也知道没死
+
+实现用 SSE（Server-Sent Events）：页面先用 `POST /api/import/stage`
+把账号 JSON 暂存到服务端换个一次性 id（一整份 JSON 塞不进查询串，
+也会进日志和浏览器历史），再用 `EventSource` 连
+`GET /api/import/stream?stage=<id>&token=<token>`，服务边导边推。
+
+为什么不用轮询：一个账号几秒、批量几分钟，轮询既慢又难对齐。
+为什么不用 WebSocket：magpie 的 service 代理对普通 HTTP 流一路透传
+（`internal/gui/pageservice.go: ResponseHeaderTimeout: 0, FlushInterval: -1`），
+SSE 够用且简单。
+
+事件：
+
+| 事件 | 数据 |
+|---|---|
+| `start` | `{ total, already, totalParsed, names }` 开始，含完整名单 |
+| `item` | `{ i, total, name, state:"start" }` 正在导第 i 个 |
+| `item` | `{ i, total, name, ok, note }` 第 i 个的结果 |
+| `end` | `{ imported, skipped, already, results, message }` 结束 |
+| `error` | `{ message }` 没开始就失败（解析不出账号、找不到 CLI） |
+
+同一份逻辑（`runImport`）同时服务 SSE 和原来的同步 `POST /api/import`，
+所以命令行脚本和老页面不受影响。
+
+注意：`/api/import/stream` 的 token 校验必须在通用的
+`x-ab-token` 校验**之前**——`EventSource` 带不了自定义头，
+放在后面会被挡成 403。
+
+### 其他
+
+- 新增 `scripts/test-progress.mjs`，26 项：事件序列、每个账号两条
+  item（开始 + 结果）、一次性 stage、token 校验、全重复 / 部分重复的
+  `already` 计数、解析失败走 error 事件、同步接口不回归
+
 ## 0.3.0
 
 ### 修：页面导入没真正写进 magpie
