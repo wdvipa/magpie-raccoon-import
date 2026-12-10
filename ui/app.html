@@ -198,7 +198,10 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
 <script>
 const TOKEN = "__AB_TOKEN__";
 const PORT = "__AB_PORT__";
-const base = `http://127.0.0.1:${PORT}`;
+// 用相对地址：页面可能从 127.0.0.1:port 打开，也可能经 magpie 的
+// service 代理（web 端）打开。写死 127.0.0.1:PORT 会在后者下变成跨域，
+// 浏览器直接 Failed to fetch。
+const base = "";
 
 const $ = (id) => document.getElementById(id);
 
