@@ -10,7 +10,7 @@
 import { accountsFrom, keyOf, nameOf } from "./lib/accounts.mjs"
 import { accountIdOf, readPhoneOf, toAuth } from "./lib/auth.mjs"
 import { readState, statePath, writeState } from "./lib/state.mjs"
-import { startService } from "./lib/server.mjs"
+import { serviceAddress, startService } from "./lib/server.mjs"
 
 import { RaccoonAuthPlugin } from "./vendor/opencode-raccoon-auth.mjs"
 
@@ -124,9 +124,13 @@ export default async function raccoonImportPlugin(input = {}, options = {}) {
     ? input.directory
     : process.cwd()
 
-  // 页面服务：失败不影响登录方法
+  // 页面服务：失败不影响登录方法。
+  // await 是有意的：magpie 探测 magpie.page.service 时服务要已经在监听，
+  // 否则它看到的就是 "the plugin's service isn't answering"。
   try {
-    startService({ dir, options: options || {} })
+    await startService({ dir, options: options || {} })
+    const { port } = serviceAddress()
+    console.log(`[raccoon-import] 服务已就绪 127.0.0.1:${port}`)
   } catch (e) {
     console.error(`[raccoon-import] 页面服务没起来: ${e?.message || e}`)
   }
