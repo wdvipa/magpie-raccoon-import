@@ -252,8 +252,40 @@ magpie/
 | `RACCOON_IMPORT_STATE` | 自定义「已导入」状态文件路径 |
 | `MAGPIE_HOME` | 自定义 magpie 配置目录（默认 `%USERPROFILE%\.config\magpie`） |
 | `RACCOON_MAIN_SITE_URL` | 自定义站点（默认 `https://xiaohuanxiong.com`） |
+| `RACCOON_IMPORT_PORT` | 强制服务端口（默认 `39873`；改了要把 `package.json` 的 `service.port` 一起改） |
+| `RACCOON_IMPORT_HOST` | 绑定地址（默认 `127.0.0.1`）。**远程面板必须设 `0.0.0.0`** |
 
 页面服务端口可在 magpie 的插件选项里改（默认 `39873`）。
+
+---
+
+## 远程面板 / 从别的机器打开
+
+magpie 的面板可以开在别的机器上（例如 `http://10.126.126.5:3430`）。
+这时浏览器里的 `127.0.0.1` 指的是**浏览器那台机器**，不是跑 magpie 的那台，
+页面会报「连不上本地服务：Failed to fetch」。
+
+两处都要对上：
+
+1. **服务要绑到能被子网访问的地址**
+
+   
+
+2. **浏览器要能直连到 magpie 那台的 39873**
+
+   
+
+   返回 `{ok:true,...}` 就通了。不通就查防火墙。
+
+插件已自动处理：
+
+- `boot.js` 会先试页面所在主机（`10.126.126.5`），再退回 `127.0.0.1`
+- 服务端会回 `Access-Control-Allow-Private-Network: true`，
+  Chrome 的 Private Network Access 预检才过得去
+
+> 绑 `0.0.0.0` 等于把导入/导出接口暴露到局域网。
+> `x-ab-token` 仍然校验（32 位随机，只随页面下发），
+> 但请只在自己可信的网络里这么用。
 
 ---
 
