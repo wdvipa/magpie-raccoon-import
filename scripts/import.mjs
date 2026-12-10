@@ -16,66 +16,8 @@ import { join, resolve } from "node:path"
 
 import { accountsFrom, keyOf, nameOf } from "../lib/accounts.mjs"
 import { PROVIDER_ID } from "../lib/auth.mjs"
+import { loginOne, magpieBin, methodIndex, runMagpie } from "../lib/cli.mjs"
 import { markImported, readState, resetState, statePath, writeState } from "../lib/state.mjs"
-
-// magpie 的可执行文件：环境变量 > 常见安装位置 > PATH
-function magpieBin() {
-  const set = process.env.MAGPIE_CLI
-  if (set) return set
-  const cands = [
-    process.env.MAGPIE_EXE,
-    "D:\\magpie\\magpie.exe",
-    join(process.env.LOCALAPPDATA || "", "Programs", "magpie", "magpie.exe"),
-    join(homedir(), "Downloads", "magpie.exe"),
-    join(homedir(), "Downloads", "magpie.cmd"),
-    "/Applications/magpie.app/Contents/MacOS/magpie",
-    "/usr/local/bin/magpie",
-    "/opt/homebrew/bin/magpie",
-  ].filter(Boolean)
-  for (const p of cands) {
-    try {
-      if (p && existsSync(p)) return p
-    } catch {}
-  }
-  return "magpie"
-}
-
-function run(args, input) {
-  const bin = magpieBin()
-  const win = process.platform === "win32"
-  const isCmd = /\.(cmd|bat)$/i.test(bin)
-  // 中文菜单要以 UTF-8 读，否则方法名匹配不到
-  const opts = {
-    input,
-    encoding: "utf8",
-    env: { ...process.env, LANG: process.env.LANG || "en_US.UTF-8", LC_ALL: process.env.LC_ALL || "en_US.UTF-8" },
-  }
-  const r = win && isCmd
-    ? spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", bin, ...args], opts)
-    : spawnSync(bin, args, opts)
-  return { code: r.status ?? -1, out: (r.stdout || "") + (r.stderr || ""), err: r.error }
-}
-
-// 问一次菜单，拿到「批量导入」那一项的方法编号。
-// 菜单是中文，但也有可能被本地化成英文，两种都认。
-const METHOD_HINT = /批量导入|Batch\s*import|import\s*accounts?\s*JSON/i
-
-function methodIndex(provider) {
-  const { out, err } = run(["plugin", "login", provider], "999\n")
-  if (err) return -1
-  // 1) 直接按行匹配「数字. 文本」
-  for (const line of out.split(/\r?\n/)) {
-    const m = line.match(/^\s*(\d+)\.\s*(.+)$/)
-    if (m && METHOD_HINT.test(m[2])) return Number(m[1])
-  }
-  // 2) 输出被截断/乱码时，退一步：只要菜单里有 3 项以上，导入方法排在最后一个
-  const nums = [...out.matchAll(/^\s*(\d+)\.\s/gm)].map((m) => Number(m[1]))
-  if (nums.length) {
-    // 社区插件有 3 种登录方式，导入是第 4 个；若只有 1 项说明是本插件单独提供
-    return Math.max(...nums)
-  }
-  return -1
-}
 
 function readInput(arg) {
   if (arg === "-" || (!arg && !process.stdin.isTTY)) {
@@ -154,32 +96,18 @@ function main() {
   for (const a of fresh) {
     const name = nameOf(a)
     const key = keyOf(a)
-    // 一次只交给 magpie 一个账号：把这条单独序列化
-    const one = JSON.stringify(a.raw ?? a)
-    const { code, out } = run(
-      ["plugin", "login", PROVIDER_ID],
-      `${index}\n${one}\n`,
-    )
-    if (code === 0 && /signed in|登录成功|已登录/i.test(out)) {
+    // 一次只交给 magpie 一个账号
+    const r = loginOne(PROVIDER_ID, index, a)
+    if (r.ok) {
       ok += 1
       done.push({
         key, name, phone: name, phoneRaw: a.phone, area: a.area,
         password: a.password, points: a.points, uid: a.uid,
       })
       console.log(`  ✓ ${name}  ${a.phone ? a.phone : ""}`)
-    } else if (code === 0) {
-      // 退出码 0 但没匹配到关键词：按成功算，写入记录
-      ok += 1
-      done.push({
-        key, name, phone: name, phoneRaw: a.phone, area: a.area,
-        password: a.password, points: a.points, uid: a.uid,
-      })
-      console.log(`  ✓ ${name}`)
     } else {
       skipped += 1
-      const why = (out.split(/\r?\n/).filter(Boolean).pop() || "没有输出")
-        .replace(/^magpie:\s*/, "")
-      console.log(`  - ${name}  ${why}`)
+      console.log(`  - ${name}  ${r.note}`)
     }
   }
 
