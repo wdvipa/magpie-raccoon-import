@@ -127,10 +127,14 @@ export default async function raccoonImportPlugin(input = {}, options = {}) {
   // 页面服务：失败不影响登录方法。
   // await 是有意的：magpie 探测 magpie.page.service 时服务要已经在监听，
   // 否则它看到的就是 "the plugin's service isn't answering"。
+  // 注意：端口被占时 startService 返回 null，但在后台守候接管，
+  // 这时不能报「已就绪」—— 那会让日志骗人。
   try {
-    await startService({ dir, options: options || {} })
-    const { port } = serviceAddress()
-    console.log(`[raccoon-import] 服务已就绪 127.0.0.1:${port}`)
+    const srv = await startService({ dir, options: options || {} })
+    if (srv) {
+      const { port } = serviceAddress()
+      console.log(`[raccoon-import] 服务已就绪 127.0.0.1:${port}`)
+    }
   } catch (e) {
     console.error(`[raccoon-import] 页面服务没起来: ${e?.message || e}`)
   }
