@@ -9,6 +9,7 @@
 
 import { accountsFrom, keyOf, nameOf } from "./lib/accounts.mjs"
 import { accountIdOf, readPhoneOf, toAuth } from "./lib/auth.mjs"
+import { dailyClaim } from "./lib/claim.mjs"
 import { readState, statePath, writeState } from "./lib/state.mjs"
 import { serviceAddress, startService } from "./lib/server.mjs"
 
@@ -146,7 +147,59 @@ export default async function raccoonImportPlugin(input = {}, options = {}) {
   if (!Array.isArray(hooks.auth.methods)) hooks.auth.methods = []
   hooks.auth.methods.push(importMethod(dir))
 
+  // 用本插件的签到替换社区插件的。
+  //
+  // 社区版只能提示「今日每日积分待领取，请到客户端手动领」，因为小浣熊
+  // 从 2026-12-09 起把每日积分改成了「手动领取 + 阿里云验证码」，
+  // 而它不跑验证码。这里补上完整链路（protocol 见 lib/claim.mjs）。
+  hooks.auth.checkin = makeCheckin(hooks.auth.checkin, dir)
+
   return hooks
+}
+
+/**
+ * 包一层签到：先走新的领取链路，接管不了时退回原实现。
+ *
+ * 什么时候退回：
+ *   - 账号没有「每日领取」这一套（老账号 / 其它套餐）→ dailyClaim 给 skip
+ *   - 领取过程中出现意料之外的错误
+ *
+ * 这样既补上了社区版缺的能力，又不会因为新链路出问题就把原本能用的
+ * 账单式签到搞坏。
+ */
+function makeCheckin(original, dir) {
+  return async function checkin(getAuth) {
+    let auth
+    try {
+      auth = await getAuth()
+    } catch (e) {
+      return { outcome: "failed", message: e?.message || String(e) }
+    }
+    const access = String(auth?.access || "")
+    if (!access) {
+      return typeof original === "function"
+        ? original(getAuth)
+        : { outcome: "failed", message: "not signed in" }
+    }
+
+    try {
+      const r = await dailyClaim(access, {
+        proxy: process.env.RACCOON_PROXY || process.env.HTTPS_PROXY || "",
+      })
+      if (r.outcome && r.outcome !== "skip") {
+        // done / claimed / captcha / failed 都由新链路给结论
+        return r
+      }
+      // skip：这个账号不走手动领取，交给原来的账单式判断
+    } catch (e) {
+      // 新链路自己出错，别把原功能拖下水
+      console.error(`[raccoon-import] 新签到链路出错，退回社区实现: ${e?.message || e}`)
+    }
+
+    return typeof original === "function"
+      ? original(getAuth)
+      : { outcome: "failed", message: "没有可用的签到实现" }
+  }
 }
 
 /** 具名导出，供 magpie 的 1.x 加载方式识别。 */

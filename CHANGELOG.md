@@ -1,5 +1,81 @@
 # 更新记录
 
+## 0.5.0
+
+### 新：签到（每日积分领取）能自动完成了
+
+原社区插件的签到只会提示：
+
+> 今日每日积分待领取：请在今天 24:00 前到小浣熊客户端或网页版
+> 「资源用量 › 积分明细」点「每日积分领取」
+
+因为小浣熊从 2026-12-09 起把每日积分改成了「手动领取 + 阿里云验证码」，
+而社区插件不跑验证码。本插件把这条链路补上了。
+
+#### 协议（实测确认）
+
+```
+POST /api/web/points/v2/daily-claim/prepare
+     Authorization: Bearer <JWT>
+  →  { claim_token, business_date, points }
+     注意：prepare 本身不需要验证码
+
+POST /api/web/points/v2/daily-claim
+     { claim_token, captcha_param }
+  →  { status: "claimed", granted_points, available_points }
+```
+
+`captcha_param` 的形态是个坑，试了很久：
+
+| 写法 | 结果 |
+|---|---|
+| 对象 `{sceneId,certifyId,deviceToken,data}` | 400 request_body_error |
+| 只给 `{certifyId}` | 400 request_body_error |
+| `{x:1}` | 400 request_body_error |
+| **JSON 字符串** `"{\"sceneId\":…}"` | 通过，进入业务校验 |
+
+服务端对这个字符串做严格 schema（四字段齐全），并真验证 `certifyId`，
+所以必须真跑一遍验证码。
+
+#### 验证码怎么来
+
+三级回退（`lib/captcha.mjs`）：
+
+1. **solver** — 把求解器放到插件的 `solver/` 目录（或 `RACCOON_CAPTCHA_SOLVER`
+   指定路径），纯协议生成，最快（约 4 秒）
+2. **browser** — 装了 playwright 就用本机 Chrome/Edge 跑真页面，
+   从网络层截 token
+3. **都没有** — 明确告诉你「去网页版手动领」，不假装成功
+
+第一步的 `certifyId` 插件自己就能拿（HMAC-SHA1 签名 + 144 字节 DeviceData，
+且只有带 DeviceData 时服务端才下发 DeviceConfig），只有 `deviceToken` /
+`data` 需要 JS 环境。
+
+#### 怎么接的
+
+包一层 `hooks.auth.checkin`：先走新链路，返回 `skip`（账号没有手动领取）
+或中途出错时，**退回社区插件的原实现**。所以：
+
+- 新账号：自动领到
+- 老账号 / 其它套餐：行为和以前一样
+- 求解器没装：提示去手动领，不影响其它功能
+
+#### 实测
+
+两个账号跑通，各 +300：
+
+```
+每日积分 +300（余额 8889），验证码来源：solver
+每日积分 +300（余额 9298），验证码来源：solver
+```
+
+### 新增
+
+- `lib/claim.mjs` — 领取协议 + 状态机
+- `lib/captcha.mjs` — 验证码三级回退
+- `solver/README.md` — 求解器放置说明
+- `scripts/test-claim.mjs` — 24 项（离线用假 fetch，`--live` 打真接口）
+
 ## 0.4.1
 
 ### 文档：安装命令改用 GitHub 地址
