@@ -4,7 +4,7 @@
 // token、密码、本机绝对路径。一次疏忽就是一次泄露。
 //
 // 用法：node scripts/test-hygiene.mjs
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync, existsSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -20,8 +20,12 @@ const check = (name, ok, extra = "") => {
 /** 要检查的文本文件后缀。 */
 const EXTS = new Set([".md", ".json", ".mjs", ".js", ".html", ".cmd", ".txt", ".yml", ".yaml"])
 
-/** 不看的目录。 */
-const SKIP_DIRS = new Set(["node_modules", ".git", "vendor"])
+/** 不看的目录。
+ *
+ * `.deobf` 是本地逆向工作区，已经在 .gitignore 里，永远不会提交。
+ * 里面的脚本会大量出现本机绝对路径（分析产物），扫它会一直误报。
+ */
+const SKIP_DIRS = new Set(["node_modules", ".git", "vendor", ".deobf"])
 
 /** 这些文件名本身不提交（本地状态）。 */
 const SKIP_FILES = new Set(["package-lock.json", "bun.lock"])
@@ -95,12 +99,56 @@ for (const f of files) {
     continue
   }
   const rel = path.relative(ROOT, f).replace(/\\/g, "/")
-  for (const { re, why } of BANS) {
+  for (const { re, why, requires } of BANS) {
+    // requires：只有该文件里同时出现这些标识才判（减少误报）
+    if (requires && !requires.test(text)) continue
     const m = re.exec(text)
     if (!m) continue
     // 找出所在行号，方便定位
     const line = text.slice(0, m.index).split("\n").length
     hits.push({ file: rel, line, why, sample: m[0].slice(0, 40) })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 精确比对：本地 secrets 文件里的真实密钥能不能在待提交文件里找到
+//
+// 比「按形态猜」准得多 —— 我们确知哪些值是真密钥，直接字符串包含判断。
+// ---------------------------------------------------------------------------
+const SECRETS = path.join(ROOT, ".raccoon-secrets.mjs")
+if (existsSync(SECRETS)) {
+  try {
+    const txt = readFileSync(SECRETS, "utf8")
+    const obj = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1))
+    const reals = Object.values(obj).filter((v) => typeof v === "string" && v.length >= 14)
+    if (reals.length) {
+      for (const f of files) {
+        // 跳过本地文件（secrets / profile 都是 gitignored 的）
+        const base = path.basename(f)
+        if (base === ".raccoon-secrets.mjs" || base === ".raccoon-profile.json") continue
+        if (base.startsWith(".device-")) continue
+        let text
+        try {
+          text = readFileSync(f, "utf8")
+        } catch {
+          continue
+        }
+        const rel = path.relative(ROOT, f).replace(/\\/g, "/")
+        for (const v of reals) {
+          const i = text.indexOf(v)
+          if (i < 0) continue
+          const line = text.slice(0, i).split("\n").length
+          hits.push({
+            file: rel,
+            line,
+            why: "secrets 里的真实密钥",
+            sample: v.slice(0, 4) + "…（长度 " + v.length + "）",
+          })
+        }
+      }
+    }
+  } catch {
+    // secrets 文件格式不对就跳过这项检查
   }
 }
 

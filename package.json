@@ -53,5 +53,28 @@
   "homepage": "https://github.com/magpie-community/plugins/tree/main/packages/raccoon",
   "raccoonImport": {
     "targetProvider": "raccoon"
+  },
+  "dependencies": {
+    "@babel/generator": "^8.1.7",
+    "@babel/parser": "^8.1.7",
+    "@babel/traverse": "^8.1.7",
+    "@babel/types": "^8.1.6",
+    "prettier": "^3.10.2"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  },
+  "scripts": {
+    "probe:load": "node scripts/probe-feilin-auto.mjs --with-captcha",
+    "probe:node": "node scripts/probe-feilin-call.mjs --with-captcha",
+    "probe:combo": "node scripts/probe-feilin-combo.mjs",
+    "test": "node scripts/test-hygiene.mjs",
+    "decrypt:dc": "node scripts/decrypt-device-config.mjs",
+    "dump:key": "node scripts/decrypt-device-config.mjs --dump-key",
+    "data:build": "node scripts/build-data.mjs",
+    "profile:sync": "node scripts/sync-profile.mjs",
+    "profile:show": "node scripts/sync-profile.mjs --show",
+    "secrets:init": "node scripts/secrets-init.mjs",
+    "sdk:decode": "node scripts/sdk-decode.mjs"
   }
 }

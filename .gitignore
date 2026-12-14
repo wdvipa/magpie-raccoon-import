@@ -31,3 +31,17 @@ Thumbs.db
 .git-commit-msg.tmp
 .tmp-test/
 .tmp-t2/
+
+# 解混淆工作目录（只在本地分析用）
+.deobf/
+
+# 逆向探测脚本的运行时产物（本地）
+probe-feilin-*.json
+probe-feilin-token.txt
+
+# 飞林版本 profile（自动生成，含运行时提取的密钥）
+.raccoon-profile.json
+
+# 阿里云 SDK 常量（本地，含真实密钥）
+.raccoon-secrets.mjs
+.device-hex.txt
