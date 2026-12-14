@@ -56,6 +56,36 @@ const check = (name, ok, extra = "") => {
 }
 
 // ---------------------------------------------------------------------------
+// 2.5 data 的规范值（与真实抓包逐字节一致）
+//
+// 这几个断言用的是「真实抓包里那一串」的指纹：内层明文固定、
+// 外层结构固定、两层 key 不同。任何一项改动都会让真实服务端拒绝。
+// ---------------------------------------------------------------------------
+{
+  const { buildData, FLAG_KEY, REQ_KEY, aesDecryptHexKey } = await import(
+    pathToFileURL(path.join(ROOT, "scripts/build-data.mjs")).href
+  )
+  const r = buildData({ sceneId: "1pkmy0x3" })
+
+  check(
+    "data 内层明文 = W.10001.c#saf-captcha#<scene>#captcha-normal#hk1r5l#cn",
+    r.innerPlain === "W.10001.c#saf-captcha#1pkmy0x3#captcha-normal#hk1r5l#cn",
+    r.innerPlain,
+  )
+  check("data 内层密文 88 字符", r.innerCipher.length === 88, String(r.innerCipher.length))
+  check("data 外层明文 6 段", r.outerPlain.split("#").length === 6)
+  check("data 共 192 字符", r.data.length === 192, String(r.data.length))
+
+  let inner = ""
+  try { inner = aesDecryptHexKey(FLAG_KEY, r.innerCipher) } catch {}
+  check("内层可被 FLAG_KEY 解回", inner === r.innerPlain)
+
+  let outer = ""
+  try { outer = aesDecryptHexKey(REQ_KEY, r.data) } catch {}
+  check("外层可被 REQ_KEY 解回", outer === r.outerPlain)
+}
+
+// ---------------------------------------------------------------------------
 // 3. 拿真实样本对拍（有样本才跑）
 // ---------------------------------------------------------------------------
 const si = process.argv.indexOf("--sample")

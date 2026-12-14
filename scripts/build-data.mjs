@@ -24,7 +24,7 @@
 //
 //   node scripts/build-data.mjs
 //   node scripts/build-data.mjs --json
-//   node scripts/build-data.mjs --platform "W.10001.c" --app-name "saf-aliyun-com"
+//   node scripts/build-data.mjs --platform "W.10001.c" --app-name "saf-captcha"
 import crypto from "node:crypto"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { existsSync } from "node:fs"
@@ -82,10 +82,10 @@ export const FLAG_KEY = getArg("flag-key", pick("RACCOON_FLAG_KEY", "FLAG_KEY"))
 export const UPLOAD_KEY = getArg("upload-key", pick("RACCOON_UPLOAD_KEY", "UPLOAD_KEY"))
 
 /** 平台标识 */
-export const PLATFORM = getArg("platform", process.env.RACCOON_PLATFORM || "W.10056")
+export const PLATFORM = getArg("platform", process.env.RACCOON_PLATFORM || "W.10001.c")
 
 /** 应用名 */
-export const APP_NAME = getArg("app-name", process.env.RACCOON_APP_NAME || "saf-aliyun-com")
+export const APP_NAME = getArg("app-name", process.env.RACCOON_APP_NAME || "saf-captcha")
 
 /** APP_KEY（DeviceConfig 的 sessionId 前缀也是它） */
 export const APP_KEY = getArg("app-key", pick("RACCOON_APP_KEY", "APP_KEY"))
@@ -214,21 +214,30 @@ export function innerPlainFull({
 /**
  * 构造 data（SDK `ze()` 的完整公式）。
  *
- *   re   = ie(ACCESS_SEC, WEB_AES_SECRET_KEY.REQ)      ← 32 hex 字符
- *   c    = ne(re, innerPlainFull(...))                 ← 内层加密
- *   data = ne(re, [APP_KEY, "W", c, APP_VERSION, "CLOUD", ""].join("#"))
+ *   re   = ie(ACCESS_SEC, WEB_AES_SECRET_KEY.REQ)      ← data 外层
+ *   flag = ie(ACCESS_SEC, WEB_AES_SECRET_KEY.FLAG)     ← 内层
  *
- * 四个踩过的坑：
+ *   c    = ne(flag, innerPlainFull(...))               ← 内层加密
+ *   data = ne(re,   [APP_KEY, "W", c, APP_VERSION, "CLOUD", ""].join("#"))
  *
- *   1. key 是 **REQ 派生值**，不是 FLAG / UPLOAD。
- *      SDK 里 `ae(t) = ne(re, t.join("#"))`，`re` 在顶层由 REQ 派生。
+ * 五个踩过的坑：
  *
- *   2. key 要按 **hex 解析**（`Hex.parse` 语义），不能当 UTF-8 文本。
- *      32 个 hex 字符 → 16 字节；当文本用也是 16 字节但值完全不同。
+ *   1. **两层用不同 key**：内层 FLAG，外层 REQ。
+ *      这个最容易搞错 —— 两者都能解开对方的密文（同一个 IV + Pkcs7），
+ *      只有逐字节对拍真实抓包才能区分。
+ *
+ *   2. PLATFORM 是 `W.10001.c`、APP_NAME 是 `saf-captcha`，
+ *      不是 `W.10056` / `saf-aliyun-com`（后者是另一条产品线的值）。
  *
  *   3. 尾部只有 `"CLOUD"` + `""`（6 段），不是 8 段。
  *
  *   4. 内层明文必须带 `sceneId` / `variant` / `prefix` / `region`。
+ *
+ *   5. 两条路径只差一个词：
+ *        Te() → `captcha-front`（弹窗，配 Log1/Log2）
+ *        ze() → `captcha-normal`（后端校验，InitCaptcha 用）
+ *
+ * 已用真实抓包逐字节验证：内层 88 字符、外层 192 字符全部一致。
  *
  * @returns {{ innerPlain: string, innerCipher: string, outerPlain: string, data: string }}
  */
@@ -239,6 +248,7 @@ export function buildData(opts = {}) {
     appKey = APP_KEY,
     appVersion = APP_VERSION,
     reqKey = REQ_KEY,
+    flagKey = FLAG_KEY,
     sceneId = "",
     variant = "captcha-normal",
     prefix = "hk1r5l",
@@ -246,7 +256,7 @@ export function buildData(opts = {}) {
   } = opts
 
   const ip = innerPlainFull({ platform, appName, sceneId, variant, prefix, region })
-  const innerCipher = aesEncryptHexKey(reqKey, ip)
+  const innerCipher = aesEncryptHexKey(flagKey, ip)
 
   const outerPlain = [appKey, DEVICE_TYPE_WEB, innerCipher, appVersion, TAIL_0, ""].join("#")
   const data = aesEncryptHexKey(reqKey, outerPlain)
@@ -259,7 +269,7 @@ export function buildData(opts = {}) {
 // ---------------------------------------------------------------------------
 
 /** 内层明文前缀（公开，不含密钥） */
-const EXPECTED_INNER_PREFIX = "W.10056#saf-aliyun-com#"
+const EXPECTED_INNER_PREFIX = "W.10001.c#saf-captcha#"
 
 function selfTest() {
   const r = buildData({ sceneId: "1pkmy0x3" })
@@ -273,19 +283,29 @@ function selfTest() {
   checks.push({
     name: "内层明文 = PLATFORM#APP_NAME#sceneId#captcha-normal#prefix#region",
     got: r.innerPlain,
-    want: "W.10056#saf-aliyun-com#1pkmy0x3#captcha-normal#hk1r5l#cn",
+    want: "W.10001.c#saf-captcha#1pkmy0x3#captcha-normal#hk1r5l#cn",
     ok: r.innerPlain === EXPECTED_INNER_PREFIX + "1pkmy0x3#captcha-normal#hk1r5l#cn",
   })
 
-  // 3. 内层密文能解回
+  // 3. 内层密文能解回（内层 key 是 FLAG）
   let innerBack = ""
-  try { innerBack = aesDecryptHexKey(REQ_KEY, r.innerCipher) } catch (e) { innerBack = `ERR:${e.message}` }
-  checks.push({ name: "内层密文可被 REQ_KEY 解回", got: innerBack, want: r.innerPlain, ok: innerBack === r.innerPlain })
+  try { innerBack = aesDecryptHexKey(FLAG_KEY, r.innerCipher) } catch (e) { innerBack = `ERR:${e.message}` }
+  checks.push({ name: "内层密文可被 FLAG_KEY 解回", got: innerBack, want: r.innerPlain, ok: innerBack === r.innerPlain })
 
-  // 4. 外层往返
+  // 4. 外层往返（外层 key 是 REQ）
   let roundTrip = ""
   try { roundTrip = aesDecryptHexKey(REQ_KEY, r.data) } catch (e) { roundTrip = `ERR:${e.message}` }
   checks.push({ name: "data 可被 REQ_KEY 解回外层明文", got: roundTrip, want: r.outerPlain, ok: roundTrip === r.outerPlain })
+
+  // 5. 两层用不同 key（内层 FLAG、外层 REQ）—— 换过来就解不开
+  let crossed = ""
+  try { crossed = aesDecryptHexKey(REQ_KEY, r.innerCipher) } catch { crossed = "<解不开>" }
+  checks.push({
+    name: "内层用 REQ_KEY 解不开（证明两层 key 不同）",
+    got: crossed === r.innerPlain ? "解开了（说明用错 key）" : "解不开 ✓",
+    want: "解不开 ✓",
+    ok: crossed !== r.innerPlain,
+  })
 
   // 5. REQ_KEY 形态（16 ASCII 字节 / 32 hex 都接受）
   let keyBytes = 0
