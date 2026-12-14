@@ -75,6 +75,8 @@
     "profile:sync": "node scripts/sync-profile.mjs",
     "profile:show": "node scripts/sync-profile.mjs --show",
     "secrets:init": "node scripts/secrets-init.mjs",
-    "sdk:decode": "node scripts/sdk-decode.mjs"
+    "sdk:decode": "node scripts/sdk-decode.mjs",
+    "verify:captcha": "node scripts/verify-captcha.mjs",
+    "test:all": "node scripts/test-hygiene.mjs && node scripts/build-data.mjs && node scripts/verify-captcha.mjs"
   }
 }

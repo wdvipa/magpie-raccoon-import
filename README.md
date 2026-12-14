@@ -142,18 +142,30 @@ magpie 的账号列表里点签到时，本插件会把当天的每日积分领�
 
 ### 需要什么
 
-验证码里的 `deviceToken` / `data` 要靠阿里云 SDK 在有 DOM、Canvas
-和完整事件循环的环境里算出来，纯 Node 做不到。所以按这个顺序找：
+验证码里的 `deviceToken` / `data` 是阿里云 SDK 算出来的，格式分五段
+（详见 [`lib/captcha.mjs`](lib/captcha.mjs) 顶部注释）。按这个顺序找：
 
-1. **本机求解器**（推荐）—— 把求解器放到插件的 `solver/` 目录，
-   或有 `RACCOON_CAPTCHA_SOLVER` 环境变量指过去。放置要求见
-   [`solver/README.md`](solver/README.md)。约 4 秒出结果。
-2. **本机浏览器** —— 装了 `playwright` 的话，用 Chrome/Edge 开一个
-   无头页面跑真 SDK，从网络层截 token。慢一些（十几秒）。
-3. **都没有** —— 不会假装成功，而是告诉你：
+1. **纯协议**（默认，零依赖）—— 直接算 `certifyId` + `deviceToken` + `data`，
+   不启浏览器。首次运行会从阿里云 CDN 下 SDK 现解常量（约 0.7 秒），
+   之后走本地缓存（约 0.3 秒）。
+2. **本机求解器** —— 把求解器放到插件的 `solver/` 目录，或有
+   `RACCOON_CAPTCHA_SOLVER` 环境变量指过去。放置要求见
+   [`solver/README.md`](solver/README.md)。
+3. **本机浏览器** —— 装了 `playwright` 的话，用 Chrome/Edge 开一个
+   无头页面跑真 SDK，从网络层截 token。
+4. **都没有** —— 不会假装成功，而是告诉你：
 
    > 今日 300 积分待领取，但本机没能自动完成验证码：…
    > 可以在小浣熊网页版「资源用量 › 积分明细 › 每日积分领取」手动领。
+
+### 已知限制
+
+`deviceToken` 的第 2 段是**设备指纹密文**，长度随指纹数据量变化
+（实测 876～1176 字符）。这一段目前还没补上，所以纯协议产出的 token
+比真实样本短，服务端会回 `captcha_invalid`。
+
+第 1 段（sessionId）和第 4 段（MD5 校验段）已完全还原。
+`npm run verify:captcha -- --sample <成功样本.json>` 可以逐字节验证。
 
 ### 兼容性
 

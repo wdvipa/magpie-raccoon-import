@@ -134,13 +134,42 @@ export function aesDecrypt(key16, cipherB64, ivStr = IV) {
 // data 构造
 // ---------------------------------------------------------------------------
 
-/** 内层明文：固定 22 字符 */
+/** 内层明文：PLATFORM#APP_NAME */
 export function innerPlain(platform = PLATFORM, appName = APP_NAME) {
   return `${platform}#${appName}`
 }
 
 /**
- * 构造 data。
+ * 内层明文（SDK ze() 的真实形态）。
+ *
+ *   PLATFORM # APP_NAME # sceneId # "captcha-normal" # prefix # region
+ *
+ * 注意 `captcha-normal` 和 `captcha-front` 是两条不同路径：
+ *   ze()  → captcha-normal（不弹窗，纯后端校验）
+ *   Te()  → captcha-front（弹窗模式，Log1/Log2 上报）
+ */
+export function innerPlainFull({
+  platform = PLATFORM,
+  appName = APP_NAME,
+  sceneId = "",
+  variant = "captcha-normal",
+  prefix = "hk1r5l",
+  region = "cn",
+} = {}) {
+  return [platform, appName, sceneId, variant, prefix, region].join("#")
+}
+
+/**
+ * 构造 data（SDK ze() 的完整公式）。
+ *
+ *   o    = FLAG_KEY                     ← ie(ACCESS_SEC, WEB_AES_SECRET_KEY.FLAG)
+ *   c    = ne(o, innerPlainFull(...))   ← 内层加密
+ *   data = ne(o, [APP_KEY, "W", c, APP_VERSION, "CLOUD", ""].join("#"))
+ *
+ * 关键点（踩过的坑）：
+ *   - 外层也是 FLAG_KEY，不是 UPLOAD_KEY
+ *   - 尾部只有 "CLOUD" + ""（6 段），不是我之前以为的 8 段
+ *   - 内层明文必须带 sceneId / variant / prefix / region
  *
  * @returns {{ innerPlain: string, innerCipher: string, outerPlain: string, data: string }}
  */
@@ -151,24 +180,17 @@ export function buildData(opts = {}) {
     appKey = APP_KEY,
     appVersion = APP_VERSION,
     flagKey = FLAG_KEY,
-    uploadKey = UPLOAD_KEY,
+    sceneId = "",
+    variant = "captcha-normal",
+    prefix = "hk1r5l",
+    region = "cn",
   } = opts
 
-  const ip = innerPlain(platform, appName)
+  const ip = innerPlainFull({ platform, appName, sceneId, variant, prefix, region })
   const innerCipher = aesEncrypt(flagKey, ip)
 
-  const outerPlain = [
-    appKey,
-    DEVICE_TYPE_WEB,
-    innerCipher,
-    appVersion,
-    TAIL_0,
-    TAIL_1,
-    TAIL_2,
-    TAIL_3,
-  ].join("#")
-
-  const data = aesEncrypt(uploadKey, outerPlain)
+  const outerPlain = [appKey, DEVICE_TYPE_WEB, innerCipher, appVersion, TAIL_0, ""].join("#")
+  const data = aesEncrypt(flagKey, outerPlain)
 
   return { innerPlain: ip, innerCipher, outerPlain, data }
 }
@@ -177,65 +199,42 @@ export function buildData(opts = {}) {
 // 自检
 // ---------------------------------------------------------------------------
 
-/** 内层明文 = PLATFORM + "#" + APP_NAME（公开，不含密钥） */
-const EXPECTED_INNER_PLAIN = "W.10056#saf-aliyun-com"
+/** 内层明文前缀（公开，不含密钥） */
+const EXPECTED_INNER_PREFIX = "W.10056#saf-aliyun-com#"
 
 function selfTest() {
-  const r = buildData()
+  const r = buildData({ sceneId: "1pkmy0x3" })
   const checks = []
 
   // 1. IV 推导是否正确
   const ivDerived = Buffer.from(AES_IV_HEX, "hex").toString("base64")
-  checks.push({
-    name: "IV 推导（Hex.parse → Base64.stringify）",
-    got: ivDerived,
-    want: IV,
-    ok: ivDerived === IV,
-  })
+  checks.push({ name: "IV 推导（Hex.parse → Base64.stringify）", got: ivDerived, want: IV, ok: ivDerived === IV })
 
-  // 2. 内层明文（可由 PLATFORM/APP_NAME 推出，不含密钥）
+  // 2. 内层明文结构
   checks.push({
-    name: "内层明文 = PLATFORM#APP_NAME",
+    name: "内层明文 = PLATFORM#APP_NAME#sceneId#captcha-normal#prefix#region",
     got: r.innerPlain,
-    want: EXPECTED_INNER_PLAIN,
-    ok: r.innerPlain === EXPECTED_INNER_PLAIN,
+    want: "W.10056#saf-aliyun-com#1pkmy0x3#captcha-normal#hk1r5l#cn",
+    ok: r.innerPlain === EXPECTED_INNER_PREFIX + "1pkmy0x3#captcha-normal#hk1r5l#cn",
   })
 
-  // 3. 内层密文能被 FLAG_KEY 解回（自洽验证，不需要外部基准值）
+  // 3. 内层密文能解回
   let innerBack = ""
-  try {
-    innerBack = aesDecrypt(FLAG_KEY, r.innerCipher)
-  } catch (e) {
-    innerBack = `ERR:${e.message}`
-  }
-  checks.push({
-    name: "内层密文可被 FLAG_KEY 解回",
-    got: innerBack,
-    want: r.innerPlain,
-    ok: innerBack === r.innerPlain,
-  })
+  try { innerBack = aesDecrypt(FLAG_KEY, r.innerCipher) } catch (e) { innerBack = `ERR:${e.message}` }
+  checks.push({ name: "内层密文可被 FLAG_KEY 解回", got: innerBack, want: r.innerPlain, ok: innerBack === r.innerPlain })
 
-  // 4. data 往返
+  // 4. 外层往返
   let roundTrip = ""
-  try {
-    roundTrip = aesDecrypt(UPLOAD_KEY, r.data)
-  } catch (e) {
-    roundTrip = `ERR:${e.message}`
-  }
-  checks.push({
-    name: "data 解密回外层明文",
-    got: roundTrip,
-    want: r.outerPlain,
-    ok: roundTrip === r.outerPlain,
-  })
+  try { roundTrip = aesDecrypt(FLAG_KEY, r.data) } catch (e) { roundTrip = `ERR:${e.message}` }
+  checks.push({ name: "data 可被 FLAG_KEY 解回外层明文", got: roundTrip, want: r.outerPlain, ok: roundTrip === r.outerPlain })
 
-  // 5. data 长度
-  checks.push({
-    name: "data 长度",
-    got: String(r.data.length),
-    want: "172",
-    ok: r.data.length === 172,
-  })
+  // 5. 外层明文是 6 段
+  const segs = r.outerPlain.split("#")
+  checks.push({ name: "外层明文是 6 段（尾部 CLOUD + 空）", got: String(segs.length), want: "6", ok: segs.length === 6 })
+
+  // 6. data 块对齐
+  const rawLen = Buffer.from(r.data, "base64").length
+  checks.push({ name: "data 是合法 AES 块（%16 == 0）", got: String(rawLen % 16), want: "0", ok: rawLen % 16 === 0 })
 
   return { result: r, checks }
 }
