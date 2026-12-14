@@ -63,7 +63,9 @@ export async function extractProfile({ scene = "1pkmy0x3", proxy } = {}) {
 
   // 把 base64 密文密钥解成明文
   const derived = {}
+  const ciphers = {}
   for (const [name, cipher] of Object.entries(wa)) {
+    ciphers[name] = cipher
     try {
       derived[name] = aesDecrypt(c.ACCESS_SEC, cipher, iv)
     } catch {
@@ -86,6 +88,7 @@ export async function extractProfile({ scene = "1pkmy0x3", proxy } = {}) {
     console.log(`    certifyId  = ${certifyId}`)
 
     if (derived.RES) {
+      // derived.RES 是 RES_CIPHER 解出来的 16 字符密钥，用它解 DeviceConfig
       const plain = aesDecrypt(derived.RES, init.deviceConfig, iv)
       const P = plain.split("#")
       version = P[3] || ""
@@ -101,8 +104,8 @@ export async function extractProfile({ scene = "1pkmy0x3", proxy } = {}) {
     ...BUILTIN_PROFILE,
     version,
     accessSec: c.ACCESS_SEC || BUILTIN_PROFILE.accessSec,
-    secretReq: derived.REQ || BUILTIN_PROFILE.secretReq,
-    secretRes: derived.RES || BUILTIN_PROFILE.secretRes,
+    secretReq: ciphers.REQ || BUILTIN_PROFILE.secretReq,
+    secretRes: ciphers.RES || BUILTIN_PROFILE.secretRes,
     flagKey: derived.FLAG || BUILTIN_PROFILE.flagKey,
     uploadKey: derived.UPLOAD || BUILTIN_PROFILE.uploadKey,
     preidKey: derived.PREID || BUILTIN_PROFILE.preidKey,

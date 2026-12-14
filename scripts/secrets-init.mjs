@@ -45,8 +45,13 @@ try {
   if (Buffer.from(b64, "utf8").length === 16) iv = b64
 } catch {}
 
+// 两种形态都要留：
+//   *_KEY        → 解密后的明文密钥（16 字符，用来做 AES）
+//   *_CIPHER     → 原始 base64 密文（44 字符，用来再解一层）
 const derived = {}
+const ciphers = {}
 for (const [name, cipher] of Object.entries(r.webAes)) {
+  ciphers[name] = cipher
   try {
     derived[name] = aesDecrypt(r.consts.ACCESS_SEC, cipher, iv)
   } catch {
@@ -56,15 +61,19 @@ for (const [name, cipher] of Object.entries(r.webAes)) {
 
 const vals = {
   ACCESS_SEC: r.consts.ACCESS_SEC,
-  SECRET_REQ: derived.REQ || "",
-  SECRET_RES: derived.RES || "",
+  // 明文密钥（16 字符）
+  REQ_KEY: derived.REQ || "",
+  RES_KEY: derived.RES || "",
   FLAG_KEY: derived.FLAG || "",
   UPLOAD_KEY: derived.UPLOAD || "",
   PREID_KEY: derived.PREID || "",
+  // 原始密文（44 字符）—— 解 DeviceConfig 要用这个
+  REQ_CIPHER: ciphers.REQ || "",
+  RES_CIPHER: ciphers.RES || "",
+  FLAG_CIPHER: ciphers.FLAG || "",
+  UPLOAD_CIPHER: ciphers.UPLOAD || "",
+  PREID_CIPHER: ciphers.PREID || "",
   APP_KEY: r.consts.APP_KEY,
-  // deviceToken 的指纹段：不是 SDK 常量，是从运行时实测得到的
-  // （跨 UA / 屏幕 / IP / 会话都不变，见 DEOBF-RESULT.md 第三十二章）
-  DEVICE_HEX: process.env.RACCOON_DEVICE_HEX || "",
 }
 
 const body = [
@@ -88,13 +97,4 @@ console.log("解出的常量：")
 for (const [k, v] of Object.entries(vals)) {
   const note = !v ? "  ⚠ 空（需要手动填）" : ""
   console.log(`  ${k.padEnd(12)} ${v ? "✓ " + String(v).length + " 字符" : "✗"}${note}`)
-}
-
-if (!vals.DEVICE_HEX) {
-  console.log("")
-  console.log("注意：DEVICE_HEX 是空的。")
-  console.log("它来自飞林运行时的指纹计算（不是 SDK 常量），需要实测得到：")
-  console.log("  1. 跑一次 solveCaptcha，用 via=feilin 那条路（会启浏览器）")
-  console.log("  2. 从返回的 deviceToken 里 base64 解码，取最后 32 位 hex")
-  console.log("  3. 填进这个文件，或者设环境变量 RACCOON_DEVICE_HEX")
 }
