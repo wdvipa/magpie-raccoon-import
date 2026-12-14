@@ -13,8 +13,30 @@
 //   node scripts/sdk-decode.mjs
 //   node scripts/sdk-decode.mjs --json
 import { readFileSync } from "node:fs"
+import crypto from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { parse } from "@babel/parser"
+
+/**
+ * SDK 里那层 AES 的 IV。
+ *
+ * `$r = { iv: Hex.parse(Qr), padding: Pkcs7 }`，Qr 是 AES_IV 那串 hex
+ * 绕一圈（Hex.parse → Base64.stringify）得来，值就是 "0123456789ABCDEF"。
+ */
+function deriveIv() {
+  return "0123456789ABCDEF"
+}
+
+/** AES-128-CBC/PKCS7 解密，输入 base64。等价于 SDK 里的 ie()。 */
+function aesDecrypt(key16, cipherB64, ivStr = deriveIv()) {
+  if (!key16 || key16.length !== 16) throw new Error(`key 必须 16 字符，收到 ${key16?.length ?? 0}`)
+  const d = crypto.createDecipheriv(
+    "aes-128-cbc",
+    Buffer.from(key16, "utf8"),
+    Buffer.from(ivStr, "utf8"),
+  )
+  return Buffer.concat([d.update(Buffer.from(cipherB64, "base64")), d.final()]).toString("utf8")
+}
 
 const SDK =
   process.env.RACCOON_SDK ||
@@ -219,7 +241,42 @@ export function decodeSdk() {
     accessKey[name] = parts.map((n) => U(n)).join("")
   }
 
-  return { rotation, offset: OFFSET, tableSize: rawTable.length, consts, webAes, accessKey }
+  // ---------------------------------------------------------------------
+  // 派生密钥（= SDK 里的 ie(ACCESS_SEC, <密文>)）
+  //
+  //   ie(t, r) = AES.decrypt(r, Utf8.parse(t), {iv, Pkcs7}).toString(Hex)
+  //
+  // 这里返回 hex 形态，方便调用方再 Hex.parse 一次当 AES key。
+  // ---------------------------------------------------------------------
+  const derived = {}
+  for (const [name, cipher] of Object.entries(webAes)) {
+    try {
+      derived[name] = aesDecrypt(consts.ACCESS_SEC, cipher, deriveIv())
+    } catch {
+      derived[name] = ""
+    }
+  }
+
+  // ACCESS_KEY.ID / SECRET 也走同一条 ie 通道
+  const derivedAccessKey = {}
+  for (const [name, cipher] of Object.entries(accessKey)) {
+    try {
+      derivedAccessKey[name] = aesDecrypt(consts.ACCESS_SEC, cipher, deriveIv())
+    } catch {
+      derivedAccessKey[name] = ""
+    }
+  }
+
+  return {
+    rotation,
+    offset: OFFSET,
+    tableSize: rawTable.length,
+    consts,
+    webAes,
+    accessKey,
+    derived,
+    derivedAccessKey,
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -67,10 +67,18 @@ const pick = (envKey, secretKey) => process.env[envKey] || S[secretKey] || ""
 /** 第一层密钥（解出下面的派生密钥） */
 export const ACCESS_SEC = getArg("access-sec", pick("RACCOON_ACCESS_SEC", "ACCESS_SEC"))
 
-/** 内层加密密钥（WEB_AES_SECRET_KEY.FLAG 解出） */
+/**
+ * `re` —— `data` 内外两层真正用的 key。
+ *
+ * SDK 里 `re = ie(ACCESS_SEC, WEB_AES_SECRET_KEY.REQ)`，
+ * 返回值是 32 个 hex 字符，`ne()` 里再 `Hex.parse` 一次变成 16 字节。
+ */
+export const REQ_KEY = getArg("req-key", pick("RACCOON_REQ_KEY", "REQ_KEY"))
+
+/** 内层加密密钥（WEB_AES_SECRET_KEY.FLAG 解出）—— 备份，实际不用 */
 export const FLAG_KEY = getArg("flag-key", pick("RACCOON_FLAG_KEY", "FLAG_KEY"))
 
-/** 外层（data）加密密钥（WEB_AES_SECRET_KEY.UPLOAD 解出） */
+/** UPLOAD 派生值 —— 目前确认 data 不用它 */
 export const UPLOAD_KEY = getArg("upload-key", pick("RACCOON_UPLOAD_KEY", "UPLOAD_KEY"))
 
 /** 平台标识 */
@@ -130,6 +138,50 @@ export function aesDecrypt(key16, cipherB64, ivStr = IV) {
   return out.toString("utf8")
 }
 
+/**
+ * 把 `ie()` 的派生结果变成 AES 能用的 16 字节 key。
+ *
+ * 理清过一次，容易绕晕：
+ *
+ *   `ie(ACCESS_SEC, REQ_CIPHER)` 解出 **16 字节**，内容恰好是 16 个可打印
+ *   ASCII 字符（因为这个派生值本身长得像 hex）。
+ *
+ *   `ie` 返回的是 `AES.decrypt(...).toString(Hex)`，即那 16 字节的 hex 表示
+ *   （32 个字符）。
+ *
+ *   `ne(hexStr, plain)` 里做 `Hex.parse(hexStr)` → 回到那 16 字节。
+ *
+ * 所以最终的 AES key 就是**那 16 个 ASCII 字节**。
+ * secrets 文件里存的就是这个形态（形如 `<16 个可打印字符>`）。
+ *
+ * 兼容两种写法：32 hex 字符按 hex 解，16 字符按 UTF-8 字节。
+ */
+export function keyFromHex(k) {
+  if (typeof k !== "string" || !k) throw new Error("派生密钥不能为空")
+  if (/^[0-9a-fA-F]{32}$/.test(k)) return Buffer.from(k, "hex")
+  const b = Buffer.from(k, "utf8")
+  if (b.length === 16) return b
+  throw new Error(`派生密钥必须是 32 hex 或 16 字节，收到 ${b.length} 字节: ${JSON.stringify(k).slice(0, 40)}`)
+}
+
+/**
+ * AES-CBC 加密，key 由 hex 串解析（= CryptoJS 的 Hex.parse）。
+ *
+ * 这是 `data` 该用的那一个 —— 对应 SDK 里的 `ne(hexKey, plain)`。
+ */
+export function aesEncryptHexKey(hex32, plain, ivStr = IV) {
+  const key = keyFromHex(hex32)
+  const cipher = crypto.createCipheriv("aes-128-cbc", key, Buffer.from(ivStr, "utf8"))
+  return Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]).toString("base64")
+}
+
+/** AES-CBC 解密，key 由 hex 串解析。 */
+export function aesDecryptHexKey(hex32, cipherB64, ivStr = IV) {
+  const key = keyFromHex(hex32)
+  const d = crypto.createDecipheriv("aes-128-cbc", key, Buffer.from(ivStr, "utf8"))
+  return Buffer.concat([d.update(Buffer.from(cipherB64, "base64")), d.final()]).toString("utf8")
+}
+
 // ---------------------------------------------------------------------------
 // data 构造
 // ---------------------------------------------------------------------------
@@ -160,16 +212,23 @@ export function innerPlainFull({
 }
 
 /**
- * 构造 data（SDK ze() 的完整公式）。
+ * 构造 data（SDK `ze()` 的完整公式）。
  *
- *   o    = FLAG_KEY                     ← ie(ACCESS_SEC, WEB_AES_SECRET_KEY.FLAG)
- *   c    = ne(o, innerPlainFull(...))   ← 内层加密
- *   data = ne(o, [APP_KEY, "W", c, APP_VERSION, "CLOUD", ""].join("#"))
+ *   re   = ie(ACCESS_SEC, WEB_AES_SECRET_KEY.REQ)      ← 32 hex 字符
+ *   c    = ne(re, innerPlainFull(...))                 ← 内层加密
+ *   data = ne(re, [APP_KEY, "W", c, APP_VERSION, "CLOUD", ""].join("#"))
  *
- * 关键点（踩过的坑）：
- *   - 外层也是 FLAG_KEY，不是 UPLOAD_KEY
- *   - 尾部只有 "CLOUD" + ""（6 段），不是我之前以为的 8 段
- *   - 内层明文必须带 sceneId / variant / prefix / region
+ * 四个踩过的坑：
+ *
+ *   1. key 是 **REQ 派生值**，不是 FLAG / UPLOAD。
+ *      SDK 里 `ae(t) = ne(re, t.join("#"))`，`re` 在顶层由 REQ 派生。
+ *
+ *   2. key 要按 **hex 解析**（`Hex.parse` 语义），不能当 UTF-8 文本。
+ *      32 个 hex 字符 → 16 字节；当文本用也是 16 字节但值完全不同。
+ *
+ *   3. 尾部只有 `"CLOUD"` + `""`（6 段），不是 8 段。
+ *
+ *   4. 内层明文必须带 `sceneId` / `variant` / `prefix` / `region`。
  *
  * @returns {{ innerPlain: string, innerCipher: string, outerPlain: string, data: string }}
  */
@@ -179,7 +238,7 @@ export function buildData(opts = {}) {
     appName = APP_NAME,
     appKey = APP_KEY,
     appVersion = APP_VERSION,
-    flagKey = FLAG_KEY,
+    reqKey = REQ_KEY,
     sceneId = "",
     variant = "captcha-normal",
     prefix = "hk1r5l",
@@ -187,10 +246,10 @@ export function buildData(opts = {}) {
   } = opts
 
   const ip = innerPlainFull({ platform, appName, sceneId, variant, prefix, region })
-  const innerCipher = aesEncrypt(flagKey, ip)
+  const innerCipher = aesEncryptHexKey(reqKey, ip)
 
   const outerPlain = [appKey, DEVICE_TYPE_WEB, innerCipher, appVersion, TAIL_0, ""].join("#")
-  const data = aesEncrypt(flagKey, outerPlain)
+  const data = aesEncryptHexKey(reqKey, outerPlain)
 
   return { innerPlain: ip, innerCipher, outerPlain, data }
 }
@@ -220,13 +279,23 @@ function selfTest() {
 
   // 3. 内层密文能解回
   let innerBack = ""
-  try { innerBack = aesDecrypt(FLAG_KEY, r.innerCipher) } catch (e) { innerBack = `ERR:${e.message}` }
-  checks.push({ name: "内层密文可被 FLAG_KEY 解回", got: innerBack, want: r.innerPlain, ok: innerBack === r.innerPlain })
+  try { innerBack = aesDecryptHexKey(REQ_KEY, r.innerCipher) } catch (e) { innerBack = `ERR:${e.message}` }
+  checks.push({ name: "内层密文可被 REQ_KEY 解回", got: innerBack, want: r.innerPlain, ok: innerBack === r.innerPlain })
 
   // 4. 外层往返
   let roundTrip = ""
-  try { roundTrip = aesDecrypt(FLAG_KEY, r.data) } catch (e) { roundTrip = `ERR:${e.message}` }
-  checks.push({ name: "data 可被 FLAG_KEY 解回外层明文", got: roundTrip, want: r.outerPlain, ok: roundTrip === r.outerPlain })
+  try { roundTrip = aesDecryptHexKey(REQ_KEY, r.data) } catch (e) { roundTrip = `ERR:${e.message}` }
+  checks.push({ name: "data 可被 REQ_KEY 解回外层明文", got: roundTrip, want: r.outerPlain, ok: roundTrip === r.outerPlain })
+
+  // 5. REQ_KEY 形态（16 ASCII 字节 / 32 hex 都接受）
+  let keyBytes = 0
+  try { keyBytes = keyFromHex(REQ_KEY).length } catch {}
+  checks.push({
+    name: "REQ_KEY 能解析成 16 字节 AES key",
+    got: `${REQ_KEY?.length ?? 0} 字符 → ${keyBytes} 字节`,
+    want: "16 字节",
+    ok: keyBytes === 16,
+  })
 
   // 5. 外层明文是 6 段
   const segs = r.outerPlain.split("#")
@@ -275,7 +344,7 @@ if (isMain) {
 
   const aesNote = `\n=== 摘要 ===
 AES-128-CBC + PKCS7
-  key  : FLAG_KEY=${FLAG_KEY.slice(0, 4)}… / UPLOAD_KEY=${UPLOAD_KEY.slice(0, 4)}…
+  key  : REQ_KEY=${REQ_KEY.slice(0, 4)}…（data 内外两层都用这个）
   iv   : ${IV}
 纯 Node 实现，不依赖 CryptoJS / 浏览器。`
   console.log(aesNote)

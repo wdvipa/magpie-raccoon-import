@@ -38,30 +38,19 @@ const r = decodeSdk()
 // 把 SDK 的 base64 密文密钥解成明文
 const { aesDecrypt } = await import(pathToFileURL(path.join(HERE, "build-data.mjs")).href)
 
-// IV 推导
-let iv = "0123456789ABCDEF"
-try {
-  const b64 = Buffer.from(r.consts.AES_IV, "hex").toString("base64")
-  if (Buffer.from(b64, "utf8").length === 16) iv = b64
-} catch {}
 
-// 两种形态都要留：
-//   *_KEY        → 解密后的明文密钥（16 字符，用来做 AES）
+// 三种形态都要留：
+//   *_KEY        → ie() 的原始结果（32 个 hex 字符；`ne()` 会再 Hex.parse 成 16 字节）
 //   *_CIPHER     → 原始 base64 密文（44 字符，用来再解一层）
-const derived = {}
-const ciphers = {}
-for (const [name, cipher] of Object.entries(r.webAes)) {
-  ciphers[name] = cipher
-  try {
-    derived[name] = aesDecrypt(r.consts.ACCESS_SEC, cipher, iv)
-  } catch {
-    derived[name] = ""
-  }
-}
+//
+// 注意：REQ/RES/FLAG/UPLOAD/PREID 解出来是**二进制**，只是以 hex 表示；
+// 只有 SALT / SESSION_ID_SALT 解出来是可读文本（"daye,raolewoba!" 这类）。
+const ciphers = { ...r.webAes }
+const derived = { ...r.derived }
 
 const vals = {
   ACCESS_SEC: r.consts.ACCESS_SEC,
-  // 明文密钥（16 字符）
+  // 派生密钥（32 hex 字符；ne() 里再 Hex.parse 一次）
   REQ_KEY: derived.REQ || "",
   RES_KEY: derived.RES || "",
   FLAG_KEY: derived.FLAG || "",
@@ -74,6 +63,9 @@ const vals = {
   UPLOAD_CIPHER: ciphers.UPLOAD || "",
   PREID_CIPHER: ciphers.PREID || "",
   APP_KEY: r.consts.APP_KEY,
+  // 签名用的 AccessKey（he.KEY_ID / he.KEY_SECRET）
+  KEY_ID: r.derivedAccessKey?.ID || "",
+  KEY_SECRET: r.derivedAccessKey?.SECRET || "",
 }
 
 const body = [
