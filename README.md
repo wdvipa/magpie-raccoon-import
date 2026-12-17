@@ -81,7 +81,7 @@ magpie 对同一个 provider **只采用 serve 它的那个插件的 `auth.metho
 | 字段 | 说明 |
 |---|---|
 | 地址 | 默认 `http://127.0.0.1:8787`；留空或填 `off` 关闭 |
-| Token | 解码器后台 `/wdx/admin` 生成的 token（可设调用次数上限） |
+| Token | 解码器接口的鉴权 token（与解码器配置一致） |
 
 - 保存后写进 magpie 配置目录的 `raccoon-settings.json`，下一次求解生效，不用重启。
 - **测试连接** 只请求解码器的 `/health`（只返回在线状态），不消耗求解资源；

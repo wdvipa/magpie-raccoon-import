@@ -395,7 +395,7 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   </div>
   <div class="row">
     <label class="field"><span>Token</span>
-      <input id="capToken" type="password" placeholder="解码器后台 /wdx/admin 生成的 token" autocomplete="off" spellcheck="false">
+      <input id="capToken" type="password" placeholder="解码器的鉴权 token" autocomplete="off" spellcheck="false">
     </label>
   </div>
   <div class="row">
@@ -971,8 +971,13 @@ async function capTest(quiet = false) {
       else hide("capMsg");
     } else {
       $("capStatus").textContent = d.ok === false ? "离线" : "未启用";
-      if (!quiet) show("capMsg", "warn", d.message || "解码器离线");
-      else hide("capMsg");
+      if (!quiet) {
+        const extra =
+          d.ok === false && d.tokenHint
+            ? `（地址 ${d.api || "?"}，token ${d.tokenHint}）`
+            : "";
+        show("capMsg", "warn", (d.message || "解码器离线") + extra);
+      } else hide("capMsg");
     }
   } catch (e) {
     $("capStatus").textContent = "离线";
