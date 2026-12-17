@@ -12,6 +12,7 @@ import { accountIdOf, readPhoneOf, toAuth } from "./lib/auth.mjs"
 import { dailyClaim } from "./lib/claim.mjs"
 import { readState, statePath, writeState } from "./lib/state.mjs"
 import { serviceAddress, startService } from "./lib/server.mjs"
+import { setSettingsDir } from "./lib/settings.mjs"
 
 import { RaccoonAuthPlugin } from "./vendor/opencode-raccoon-auth.mjs"
 
@@ -124,6 +125,12 @@ export default async function raccoonImportPlugin(input = {}, options = {}) {
   const dir = typeof input?.directory === "string" && input.directory
     ? input.directory
     : process.cwd()
+
+  // 先记住 settings 目录：页面服务可能因为端口被占而起不来（远程部署常见），
+  // 但签到求解同样要读这份 raccoon-settings.json（解码器地址 / token）。
+  // 不设的话 solveCaptcha() 会退回 magpieHome()，在远程部署上读到空配置 →
+  // 解码器返回「鉴权失败：缺少或错误的 token」。
+  setSettingsDir(dir)
 
   // 页面服务：失败不影响登录方法。
   // await 是有意的：magpie 探测 magpie.page.service 时服务要已经在监听，
