@@ -204,7 +204,13 @@ InitCaptcha 签名与 deviceToken 结构工具给脚本用。）
 node scripts/register.mjs send --phone 13800138000 --area +86
 node scripts/register.mjs complete --phone 13800138000 --vid ver-xxx --code 123456 --password auto --out 账号.json
 node scripts/register.mjs run --phone 13800138000 --code-file ./_sms_code.txt --password auto
+# 已有账号补设密码（会吸收 set_password 轮换的新 token，并用密码登录反证）
+node scripts/register.mjs setpass --token <access_token> --password auto --phone 13700334357 --out 账号.json
 ```
+
+注意：`set_password` 成功后会话会轮换（响应里带新的 `access_token`，旧 token 立即失效），
+脚本会自动改用新 token；`login_with_password` 的 `nation_code` 只认纯数字（`86`），
+带 `+` 会返回 `params_unsupport_error`。
 
 对应的页面服务接口：
 

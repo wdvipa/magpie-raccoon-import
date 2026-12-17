@@ -24,7 +24,7 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 
-import { completeRegistration, sendRegisterCode } from "../lib/register.mjs"
+import { completeRegistration, isValidPassword, randomPassword, sendRegisterCode, setAccountPassword } from "../lib/register.mjs"
 
 const argv = process.argv.slice(2)
 const cmd = argv[0] || "help"
@@ -36,22 +36,6 @@ function arg(name, dflt = "") {
   return v && !v.startsWith("--") ? v : dflt
 }
 const has = (name) => argv.includes(`--${name}`)
-
-function randomPassword() {
-  const lower = "abcdefghijkmnopqrstuvwxyz"
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
-  const digit = "23456789"
-  const sym = "!@#$%^&*"
-  const pick = (s) => s[Math.floor(Math.random() * s.length)]
-  const head = [pick(lower), pick(upper), pick(digit), pick(sym)]
-  const rest = Array.from({ length: 8 }, () => pick(lower + upper + digit))
-  const all = [...head, ...rest]
-  for (let i = all.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[all[i], all[j]] = [all[j], all[i]]
-  }
-  return all.join("")
-}
 
 function saveOut(path, data) {
   if (!path) return ""
@@ -147,6 +131,33 @@ async function main() {
     await doComplete()
     return
   }
+  if (cmd === "setpass" || cmd === "password") {
+    const access = arg("token") || arg("access")
+    if (!access) throw new Error("缺少 --token（账号的 access token）")
+    const password = arg("password") === "auto" || !has("password") ? randomPassword() : arg("password")
+    if (!isValidPassword(password)) throw new Error("密码不符合规则（8~32 位，需含大小写/数字/符号组合）")
+    const r = await setAccountPassword({
+      access,
+      password,
+      phone: arg("phone"),
+      nationCode: arg("area", "+86"),
+      proxy: arg("proxy", process.env.RACCOON_PROXY || process.env.HTTPS_PROXY || ""),
+    })
+    console.log(`设密完成：${password}`)
+    if (arg("phone")) {
+      console.log(`密码登录反证：${r.loginOk ? "通过" : "失败 " + r.loginError}`)
+    }
+    const saved = saveOut(arg("out"), {
+      phone: arg("phone").replace(/[\s-]/g, ""),
+      area: arg("area", "+86"),
+      password,
+      access: r.access,
+      at: new Date().toISOString(),
+    })
+    if (saved) console.log(`已写入 ${saved}`)
+    return
+  }
+
   if (cmd === "run") {
     const sent = await doSend()
     const codeFile = arg("code-file", "_sms_code.txt")
@@ -164,6 +175,7 @@ async function main() {
       "  node scripts/register.mjs send --phone 13800138000 [--area +86] [--proxy ...]",
       "  node scripts/register.mjs complete --phone 13800138000 --vid ver-xxx --code 123456 [--password auto] [--invite 码] [--out 账号.json]",
       "  node scripts/register.mjs run --phone 13800138000 --code-file ./_sms_code.txt [--password auto] [--timeout 300]",
+      "  node scripts/register.mjs setpass --token <access> [--password auto] [--phone 138...] [--out 账号.json]",
       "",
       "验证码由 HTTP 解码器生成（设置页底部配置，或 RACCOON_CAPTCHA_API / RACCOON_CAPTCHA_API_TOKEN）。",
     ].join("\n"),

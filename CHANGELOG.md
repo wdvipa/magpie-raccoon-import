@@ -4,6 +4,10 @@
 
 ### 注册也走 HTTP 解码器（无浏览器）
 
+- 新增 `setAccountPassword()` 与 `register.mjs setpass`：给已有账号补设密码，
+  自动吸收 `set_password` 轮换出的新 token，并用 `login_with_password` 反证
+  （`nation_code` 用纯数字 `86`，带 `+` 会 `params_unsupport_error`）。
+
 - 新增 `lib/register.mjs`：发短信验证码（验证码由 HTTP 解码器生成）、
   短信登录建号、可选设密并自动反证；字段加密与前端一致
   （Base64(IV‖AES-128-CFB)，key `senseraccoon2023`）。
