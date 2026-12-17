@@ -45,3 +45,13 @@ probe-feilin-token.txt
 # 阿里云 SDK 常量（本地，含真实密钥）
 .raccoon-secrets.mjs
 .device-hex.txt
+
+# 验证码 SDK 的大文件（900KB+，随版本滚动，首次运行自动从 CDN 下到用户缓存目录）
+#
+# 这里**只忽略第三方脚本**。dom.mjs / runner.mjs / purevm.mjs 是自己写的
+# 代码，必须进库；base_clean.js 也是自写的 DOM 垫片，保留。
+# 注意：vm 路径已于 2026-12-16 暂时移除，以下规则保留，恢复时继续生效。
+lib/captcha-sdk/aliyunCaptcha.js
+lib/captcha-sdk/crypto-js.js
+lib/captcha-sdk/feilin*.js
+lib/captcha-sdk/sg.*.js

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小浣熊导入/导出</title>
+<title>小浣熊设置</title>
 <link rel="icon" href="raccoon.ico">
 <style>
 :root {
@@ -214,6 +214,22 @@ select {
   background: var(--card);
   color: var(--text);
 }
+input[type="text"], input[type="password"] {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--text);
+  min-width: 260px;
+}
+input[type="text"]:focus, input[type="password"]:focus {
+  outline: 2px solid var(--brand-soft);
+  border-color: var(--brand);
+}
+.field { display: flex; align-items: center; gap: 8px; font-size: 13px; flex: 1 1 auto; }
+.field > span { flex: 0 0 62px; color: var(--muted); }
+.field input { flex: 1 1 320px; }
 label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 
 /* ---------------------------------------------------------------- 导入进度 */
@@ -300,7 +316,7 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
 
 <header>
   <img src="raccoon.ico" alt="">
-  <h1>小浣熊导入 / 导出</h1>
+  <h1>小浣熊设置</h1>
   <span class="ver">v__AB_VERSION__</span>
 </header>
 
@@ -362,6 +378,34 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   <div class="msg" id="outMsg"></div>
   <div id="accList" style="margin-top:12px"></div>
   <pre class="out" id="outText" style="display:none"></pre>
+</section>
+
+<!-- 解码器 -->
+<section class="card">
+  <h2>验证码解码器 <span class="badge">HTTP</span></h2>
+  <p class="label" style="margin:0 0 12px">
+    插件把验证码场景转发给这个服务，由服务端返回
+    <code>{certifyId, deviceToken, data}</code>。地址留空或填
+    <code>off</code> 可关闭。默认 <code>http://127.0.0.1:8787</code>。
+  </p>
+  <div class="row">
+    <label class="field"><span>地址</span>
+      <input id="capApi" type="text" placeholder="http://127.0.0.1:8787" autocomplete="off" spellcheck="false">
+    </label>
+  </div>
+  <div class="row">
+    <label class="field"><span>Token</span>
+      <input id="capToken" type="password" placeholder="解码器后台 /wdx/admin 生成的 token" autocomplete="off" spellcheck="false">
+    </label>
+  </div>
+  <div class="row">
+    <button id="btnCapShow">显示 token</button>
+    <button id="btnCapTest">测试连接</button>
+    <button id="btnCapSave" class="primary">保存</button>
+    <span class="status" id="capStatus"></span>
+  </div>
+  <div class="msg" id="capMsg"></div>
+  <p class="label" id="capPath" style="margin:10px 0 0"></p>
 </section>
 
 <script>
@@ -883,16 +927,104 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
+// ---------------------------------------------------------------- 解码器
+
+const capValue = (id) => ($(id).value || "").trim();
+
+function capFill(d) {
+  if (!d) return;
+  // GET 时优先显示「已保存」的值（例如 off），没有才用生效值
+  $("capApi").value = d.savedCaptchaApi !== undefined ? d.savedCaptchaApi : (d.captchaApi || "");
+  $("capToken").value = d.savedCaptchaApiToken !== undefined ? d.savedCaptchaApiToken : (d.captchaApiToken || "");
+  const bits = [];
+  if (d.path) bits.push("设置文件：" + d.path);
+  if (d.source) {
+    const label = { env: "环境变量", file: "设置文件", default: "默认值" };
+    bits.push(
+      `来源：地址 ${label[d.source.api] || d.source.api} / token ${label[d.source.token] || d.source.token}`,
+    );
+  }
+  if (d.envLocked && (d.envLocked.api || d.envLocked.token)) {
+    bits.push("环境变量已覆盖，页面保存的值在环境变量存在时不会生效");
+  }
+  $("capPath").textContent = bits.join("　");
+}
+
+async function capLoad() {
+  try {
+    capFill(await api("api/settings"));
+  } catch (e) {
+    show("capMsg", "err", "读取解码器设置失败：" + String(e.message || e));
+  }
+}
+
+async function capTest(quiet = false) {
+  $("capStatus").textContent = "测试中…";
+  try {
+    const d = await api("api/captcha/test", {
+      captchaApi: capValue("capApi"),
+      captchaApiToken: capValue("capToken"),
+    });
+    if (d.online) {
+      $("capStatus").textContent = "在线";
+      if (!quiet) show("capMsg", "ok", "解码器在线：" + (d.api || ""));
+      else hide("capMsg");
+    } else {
+      $("capStatus").textContent = d.ok === false ? "离线" : "未启用";
+      if (!quiet) show("capMsg", "warn", d.message || "解码器离线");
+      else hide("capMsg");
+    }
+  } catch (e) {
+    $("capStatus").textContent = "离线";
+    if (!quiet) show("capMsg", "err", String(e.message || e));
+    else hide("capMsg");
+  }
+}
+
+$("btnCapShow").onclick = () => {
+  const el = $("capToken");
+  const toText = el.type === "password";
+  el.type = toText ? "text" : "password";
+  $("btnCapShow").textContent = toText ? "隐藏 token" : "显示 token";
+};
+
+$("btnCapTest").onclick = () => capTest(false);
+
+$("btnCapSave").onclick = async () => {
+  hide("capMsg");
+  $("btnCapSave").disabled = true;
+  try {
+    const d = await api("api/settings", {
+      captchaApi: capValue("capApi"),
+      captchaApiToken: capValue("capToken"),
+    });
+    // 保存后用规范化后的值回填（空地址会回到默认值）
+    capFill({
+      ...d,
+      captchaApi: d.saved ? d.saved.captchaApi : d.captchaApi,
+      captchaApiToken: d.saved ? d.saved.captchaApiToken : d.captchaApiToken,
+    });
+    show("capMsg", "ok", "已保存，下一次求解生效");
+    capTest(true);
+  } catch (e) {
+    show("capMsg", "err", String(e.message || e));
+  } finally {
+    $("btnCapSave").disabled = false;
+  }
+};
+
 // ---------------------------------------------------------------- 启动
 
 (async () => {
   try {
     const st = await api("api/state");
-    document.title = "小浣熊导入/导出";
+    document.title = "小浣熊设置";
     if (!st.ok) show("inMsg", "warn", "读取 magpie 配置失败：" + (st.error || ""));
   } catch (e) {
     show("inMsg", "err", "连不上本地服务：" + String(e.message || e));
   }
+  await capLoad();
+  capTest(true);
   await loadAccounts();
 })();
 </script>

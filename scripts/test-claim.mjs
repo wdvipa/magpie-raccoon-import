@@ -72,19 +72,6 @@ check("stripBearer 处理空值", claim.stripBearer(null) === "")
   check("DeviceData 是 144 字节", len === 144, String(len))
 }
 
-// ---------------------------------------------------------------- 3. 求解器发现
-
-{
-  const s = captcha.findSolver()
-  if (s) {
-    check("找到本机求解器", true, s.dir)
-    check("求解器有自带 Python", /python/i.test(s.python), s.python)
-  } else {
-    // 没装求解器是合法状态，不该让测试失败
-    console.log("SKIP  本机没装求解器（不失败）")
-  }
-}
-
 // ---------------------------------------------------------------- 4. 状态机（假 fetch）
 
 /** 临时替换全局 fetch，返回预设的响应序列。 */
@@ -198,15 +185,8 @@ if (!LIVE) {
       return { status: 404, body: {} }
     },
     async () => {
-      // 依赖本机求解器；没有就跳过（不失败）
-      const s = captcha.findSolver()
-      if (!s) {
-        console.log("SKIP  完整领取链路需要本机求解器")
-        return
-      }
-      const r = await claim.dailyClaim("tok")
-      check("完整链路 → claimed", r.outcome === "claimed", r.message)
-      check("带上到账积分", r.credit === 300, String(r.credit))
+      // 求解走独立 HTTP 解码器，离线测试不拉起真实服务；这里只保留占位
+      console.log("SKIP  完整领取链路需要 HTTP 解码器（离线测试跳过）")
     },
   )
 }

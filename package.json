@@ -16,8 +16,7 @@
     "scripts",
     "accounts.template.json",
     "README.md",
-    "CHANGELOG.md",
-    "solver"
+    "CHANGELOG.md"
   ],
   "keywords": [
     "magpie",
@@ -32,11 +31,11 @@
   "magpie": {
     "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1",
     "page": {
-      "title": "小浣熊导入/导出",
+      "title": "小浣熊设置",
       "titles": {
-        "zh": "小浣熊导入/导出",
-        "zh-TW": "小浣熊匯入/匯出",
-        "en": "Raccoon Import / Export"
+        "zh": "小浣熊设置",
+        "zh-TW": "小浣熊設定",
+        "en": "Raccoon Settings"
       },
       "file": "ui/index.html",
       "icon": "https://sta-volc.xiaohuanxiong.com/raccoon-website/prod/mime-v1/favicon.ico?v=family-1",
@@ -65,18 +64,9 @@
     "playwright": "^1.66.0"
   },
   "scripts": {
-    "probe:load": "node scripts/probe-feilin-auto.mjs --with-captcha",
-    "probe:node": "node scripts/probe-feilin-call.mjs --with-captcha",
-    "probe:combo": "node scripts/probe-feilin-combo.mjs",
     "test": "node scripts/test-hygiene.mjs",
-    "decrypt:dc": "node scripts/decrypt-device-config.mjs",
-    "dump:key": "node scripts/decrypt-device-config.mjs --dump-key",
-    "data:build": "node scripts/build-data.mjs",
-    "profile:sync": "node scripts/sync-profile.mjs",
-    "profile:show": "node scripts/sync-profile.mjs --show",
-    "secrets:init": "node scripts/secrets-init.mjs",
-    "sdk:decode": "node scripts/sdk-decode.mjs",
-    "verify:captcha": "node scripts/verify-captcha.mjs",
-    "test:all": "node scripts/test-hygiene.mjs && node scripts/build-data.mjs && node scripts/verify-captcha.mjs"
+    "test:claim": "node scripts/test-claim.mjs",
+    "test:hygiene": "node scripts/test-hygiene.mjs",
+    "test:all": "node scripts/test-hygiene.mjs && node scripts/test-claim.mjs"
   }
 }

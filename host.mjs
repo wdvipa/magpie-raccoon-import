@@ -29,7 +29,7 @@ const HINT_ZH = [
   "",
   "整份数组、单条对象、JSONL、以及 file:路径 都可以。",
   "magpie 一次登录只收一个账号，这里导入第一个新账号；",
-  "批量与导出请用插件的「小浣熊导入/导出」页面，或 node scripts/import.mjs 账号.json",
+  "批量与导出请用插件的「小浣熊设置」页面，或 node scripts/import.mjs 账号.json",
 ].join("\n")
 
 function pickFirstFresh(accounts, state) {
@@ -107,7 +107,7 @@ function importMethod(directory) {
           ...(rest
             ? {
                 note:
-                  `另有 ${rest} 个新账号未导入；用「小浣熊导入/导出」页面或 ` +
+                  `另有 ${rest} 个新账号未导入；用「小浣熊设置」页面或 ` +
                   `node scripts/import.mjs 账号.json`,
               }
             : {}),

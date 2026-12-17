@@ -1,5 +1,128 @@
 # 更新记录
 
+## 0.6.0（未发布）
+
+### 同步社区插件 `@magpie-community/opencode-raccoon-auth` 0.1.34
+
+- `vendor/opencode-raccoon-auth.mjs` 更新到社区版 0.1.34（2050 → 2471 行），
+  `vendor/README-upstream.md` 同步。
+- 社区版新增：手机号+密码登录（`passwordSignIn` / `encryptCredential` / `splitPhone`）、
+  领取等待记录（`claimWaitsToday` / `readClaimWaits` / `setClaimWait`）、
+  桌面端会话头（`clientChatHeaders`）、版本探测（`systemVersion`）等。
+- `host.mjs` 对 `hooks.auth.checkin` 的包装接口不变，仍可正常接管签到。
+
+### 页面改名「小浣熊设置」，新增解码器配置
+
+- 「小浣熊导入/导出」页面改名为「小浣熊设置」（`package.json` 页面标题、
+  `ui/index.html`、`ui/app.html`、`boot.js` 文案同步）。
+- 页面底部新增「验证码解码器」：HTTP 地址 + 鉴权 token，可保存、显示 token、
+  测试连接；保存到 magpie 配置目录的 `raccoon-settings.json`，下次求解生效。
+- 插件读取顺序：环境变量 `RACCOON_CAPTCHA_API` / `RACCOON_CAPTCHA_API_TOKEN`
+  优先于设置文件；页面会提示被环境变量覆盖。
+- 解码器服务默认开启鉴权：首次启动生成 `auth_token.txt`，
+  `/health` 只返回 `{"ok":true,"status":"online"}`，`--no-auth` 可关闭鉴权。
+- 「测试连接」只打 `/health`，不消耗求解资源；token 在真正求解时校验。
+
+### 验证码：移除本机求解器与 vm 路径（临时）
+
+- 删除本机求解器路径：`findSolver()` / `solveViaSolver()` / `RACCOON_CAPTCHA_SOLVER` /
+  `solver/` 目录。验证码统一走 HTTP 解码器（`RACCOON_CAPTCHA_API`）。
+- vm 路径（`lib/purevm.mjs`、`lib/captcha-sdk/`、`scripts/test-purevm.mjs`）暂时从仓库移除，
+  相关 npm script / 文档 / 测试引用同步清理；备份在仓库外的
+  `_removed_vm_20261216/`。
+- 当前回退顺序：HTTP → 纯协议 → 飞林 → 浏览器。
+
+### 验证码：新增 HTTP 解码器接口（插件优先走它）
+
+- 新增 `RACCOON_CAPTCHA_API`（默认 `http://127.0.0.1:8787`）：插件先 `POST /solve`
+  把 scene 交给独立解码器，服务端用 iv8oss 生成 `{certifyId, deviceToken, data}`。
+  插件机器不再需要 Python / py312 / 本机求解器，只要能连到接口。
+- 新增 `RACCOON_CAPTCHA_API_TOKEN`，对应服务端 `ALW_API_TOKEN`（`Authorization: Bearer`）。
+- 接口连不上或求解失败时，自动回落纯协议 → 飞林 → 浏览器链路。
+- 服务端代码：`阿里无感/server.py`（`server.cmd` 一键启动），
+  接口契约见该目录 `README.md` 第二点五节。
+
+### 验证码：纯 Node 能跑通阿里云 SDK，但**服务端大概率仍拒**
+
+这轮的目标是「不依赖 iv8oss、不开浏览器，纯 Node 出验证码」。
+**工程上跑通了，协议上没打通。**
+
+产物格式完全正确（段长、MD5 自校验、四字段严格相等都过），但服务端
+多数时候仍回 `captcha_invalid`。同账号、同时刻、与 iv8oss 交替对照：
+
+| 实现 | 结果 |
+|---|---|
+| 纯 Node vm | 0/3、0/8、0/10 —— 多数轮次全拒 |
+| iv8oss | 稳定通过（同样 112 帧） |
+
+中间有两次看起来"修好了"（一次 `200 claimed`、一次 4/4），都无法复现。
+**这是本版最重要的一条：不要相信"某个参数调对了就通了"，必须做 A/B 对照。**
+
+已排除的假设（都做过对照实验）：
+
+- ✗ `data` 帧数不够 —— 79 帧的历史样本能过，113 帧的新样本反而被拒
+- ✗ `data` 头字节 `[11]` —— 原值就是真实值 `0x13` 时照样被拒
+- ✗ `deviceToken` 段长 —— 补齐段[20]/[88] 到 1176 后仍被拒
+- ✗ 账号/时段限流 —— 冷却 5 分钟后仍拒，同刻 iv8oss 能过
+
+真实差距在**能力检测**：段[20]（canvas 哈希）、段[88]（能力位图）采不到，
+因为沙箱没有真实像素渲染。要补需要接 `node-canvas` / `skia-canvas`。
+
+因此 `solveCaptcha()` 把 vm 排最前面只是「便宜的先试一次」，
+过不了自动落到 iv8oss —— **能稳定过验证的仍然是 iv8oss**。
+
+#### 顺带纠正的三个错误结论
+
+之前在 `.deobf/fl/DEOBF-RESULT.md` 里写成「不可能」的判断，这轮实测推翻：
+
+| 原结论 | 实测 |
+|---|---|
+| `DeviceConfig = AES(ACCESS_SEC, ...)` | 是 **`AES(RES_KEY, ...)`**，key 用错导致前面所有解密失败 |
+| `captcha_param.data` 只能靠运行时闭包、无法离线 | 不需要离线复现 —— 让 SDK 自己跑就有 |
+| 纯 Node 必然 `captcha_invalid` | 16:14 实测成功领到 +300 |
+
+#### 跑通它必须修的四处
+
+1. **`querySelector` 要支持标签名** —— `sg.NNN` 往 `querySelector("head")`
+   插样式，返回 null 就抛 `Couldn't find a style target`，整个模块中断。
+2. **`getInstance` 是延迟的** —— SDK 用 `setTimeout(..., 5000)` 排在
+   dynamicJS 加载之后；不等它就是 `no-inst`。
+3. **Canvas 2D 不能因缺方法就抛** —— 否则采指纹链中断，
+   `getToken()` 永远返回 `WEB_PREID` 占位（不是服务端要的 `WEB`）。
+4. **事件系统必须是真的** —— `addEventListener` 若是 noop，
+   轨迹全丢，`data` 只有 240B（真实 328B+）。
+
+#### 与真实环境的差距（已定量）
+
+| 项 | 纯 Node vm | 真实 / iv8oss |
+|---|---|---|
+| `deviceToken` 段长 | `3,81,1048,1,32` | `3,81,1176,1,32` |
+| 指纹字符数 | 774 | 875 |
+| 段[20] canvas 哈希 | 空 | `67` |
+| 段[88] 能力位图 | 空 | `MCMwIzAj…` |
+| `data` 帧数 | 78~80（settleMs=0）→ 111~113（settleMs=550） | 107~111（帧数可对齐，但仍被拒）|
+
+手工把段[20]/段[88] 补进去后段长能对齐到 `3,81,1176,1,32`，
+但单独对齐 `deviceToken` 不够 —— `data` 也必须一起对上。
+
+#### 新增
+
+- `lib/purevm.mjs` — 对外入口 `solveInVm()`
+- `lib/captcha-sdk/runner.mjs` — vm 沙箱 + SDK 编排
+- `lib/captcha-sdk/dom.mjs` — DOM/BOM 垫片（事件、canvas、WebGL）
+- `lib/captcha.mjs` — `solveCaptcha()` 支持 `verify` 回调：
+  每产一份 token 就真提交一次，`captcha_invalid` 才换下一个来源。
+  这样**一次性 token 不会被浪费在注定失败的来源上**。
+
+#### 修掉的真 bug
+
+- `resolveResKey()` —— profile 里的 `secretRes` 是**密文**，
+  之前误当 key 用，导致飞林版本解不出来、下了错误的版本。
+- `solveInVm()` 会校验 `deviceToken` 必须是 `WEB` 开头、
+  段[2] ≥ 1000 字符，占位 token 直接判失败而不是交上去。
+
+详见 `.deobf/fl/DEOBF-RESULT.md` 第四十二章。
+
 ## 0.5.0
 
 ### 新：签到（每日积分领取）能自动完成了

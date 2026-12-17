@@ -76,7 +76,7 @@
   }
 
   const go = (url, theme) => {
-    say("正在打开小浣熊导入/导出…")
+    say("正在打开小浣熊设置…")
     location.replace(withTheme(url, theme))
   }
 

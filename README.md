@@ -4,7 +4,7 @@ magpie 的 **商汤小浣熊（`xiaohuanxiong.com`）** 插件，在社区插件
 [`@magpie-community/opencode-raccoon-auth`](https://github.com/magpie-community/plugins/tree/main/packages/raccoon)
 之上加两样东西：
 
-1. **独立页面**「小浣熊导入/导出」——粘贴 JSON 批量导入，勾选后导出（两种格式）
+1. **独立页面**「小浣熊设置」——批量导入、导出（两种格式），以及验证码解码器配置
 2. **登录菜单多一项**「批量导入：粘贴账号 JSON」
 
 两种账号格式都支持，导入/导出互通。
@@ -29,7 +29,7 @@ magpie plugin use ./magpie raccoon
 
 ```
 github:wdvipa/magpie-raccoon-import (magpie-raccoon-import 0.4.0)  on
-  page  小浣熊导入/导出 (runs a local service ...)
+  page  小浣熊设置 (runs a local service ...)
   raccoon (商汤小浣熊, 15 models)  signed in as ...
 ```
 
@@ -41,11 +41,11 @@ magpie 对同一个 provider **只采用 serve 它的那个插件的 `auth.metho
 
 ---
 
-## 页面：小浣熊导入/导出
+## 页面：小浣熊设置
 
-装好后在 magpie 的插件页面列表里点「小浣熊导入/导出」。
+装好后在 magpie 的插件页面列表里点「小浣熊设置」。
 
-页面在回环地址上跑（默认 `http://127.0.0.1:39873/`），分两块：
+页面在回环地址上跑（默认 `http://127.0.0.1:39873/`），分三块：
 
 ### 导入
 
@@ -73,6 +73,21 @@ magpie 对同一个 provider **只采用 serve 它的那个插件的 `auth.metho
 - 可勾「含已失效账号」
 - 列表显示账号 / 状态 / 套餐 / 到期
 - **复制** 到剪贴板，或 **下载** 成文件
+
+### 验证码解码器
+
+页面底部可以配置 HTTP 解码器：
+
+| 字段 | 说明 |
+|---|---|
+| 地址 | 默认 `http://127.0.0.1:8787`；留空或填 `off` 关闭 |
+| Token | 解码器后台 `/wdx/admin` 生成的 token（可设调用次数上限） |
+
+- 保存后写进 magpie 配置目录的 `raccoon-settings.json`，下一次求解生效，不用重启。
+- **测试连接** 只请求解码器的 `/health`（只返回在线状态），不消耗求解资源；
+  token 在真正求解时校验。
+- 环境变量 `RACCOON_CAPTCHA_API` / `RACCOON_CAPTCHA_API_TOKEN` 优先级更高，
+  页面会提示「环境变量已覆盖」。
 
 ### 配色
 
@@ -142,30 +157,21 @@ magpie 的账号列表里点签到时，本插件会把当天的每日积分领�
 
 ### 需要什么
 
-验证码里的 `deviceToken` / `data` 是阿里云 SDK 算出来的，格式分五段
-（详见 [`lib/captcha.mjs`](lib/captcha.mjs) 顶部注释）。按这个顺序找：
+验证码只走 **HTTP 解码器**（唯一来源）：
 
-1. **纯协议**（默认，零依赖）—— 直接算 `certifyId` + `deviceToken` + `data`，
-   不启浏览器。首次运行会从阿里云 CDN 下 SDK 现解常量（约 0.7 秒），
-   之后走本地缓存（约 0.3 秒）。
-2. **本机求解器** —— 把求解器放到插件的 `solver/` 目录，或有
-   `RACCOON_CAPTCHA_SOLVER` 环境变量指过去。放置要求见
-   [`solver/README.md`](solver/README.md)。
-3. **本机浏览器** —— 装了 `playwright` 的话，用 Chrome/Edge 开一个
-   无头页面跑真 SDK，从网络层截 token。
-4. **都没有** —— 不会假装成功，而是告诉你：
+插件把 scene 转发给独立的「阿里无感」Node 服务（默认 `http://127.0.0.1:8787`，
+`RACCOON_CAPTCHA_API` 可改，设 `off` 关闭），由它生成四元组
+`{sceneId, certifyId, deviceToken, data}`；插件只负责转发与提交。
 
-   > 今日 300 积分待领取，但本机没能自动完成验证码：…
-   > 可以在小浣熊网页版「资源用量 › 积分明细 › 每日积分领取」手动领。
+- 地址与鉴权 token 在「小浣熊设置」页面底部配置，存在 `raccoon-settings.json`
+- 插件机器**不需要** Python / 本机求解器，只要能连到接口
+- 解码器没起 / 连不上 → 不会假装成功，而是提示：
 
-### 已知限制
+  > 今日 300 积分待领取，但本机没能自动完成验证码：…
+  > 可以在小浣熊网页版「资源用量 › 积分明细 › 每日积分领取」手动领。
 
-`deviceToken` 的第 2 段是**设备指纹密文**，长度随指纹数据量变化
-（实测 876～1176 字符）。这一段目前还没补上，所以纯协议产出的 token
-比真实样本短，服务端会回 `captcha_invalid`。
-
-第 1 段（sessionId）和第 4 段（MD5 校验段）已完全还原。
-`npm run verify:captcha -- --sample <成功样本.json>` 可以逐字节验证。
+（原来的 纯协议 / 飞林 / 浏览器 本地求解路径已移除；`lib/captcha.mjs` 里只保留
+InitCaptcha 签名与 deviceToken 结构工具给脚本用。）
 
 ### 兼容性
 
@@ -179,7 +185,8 @@ magpie 的账号列表里点签到时，本插件会把当天的每日积分领�
 
 | 变量 | 说明 |
 |---|---|
-| `RACCOON_CAPTCHA_SOLVER` | 求解器目录（含 `captcha_solver.py`） |
+| `RACCOON_CAPTCHA_API` | HTTP 解码器地址（默认 `http://127.0.0.1:8787`，设 `off` 关闭） |
+| `RACCOON_CAPTCHA_API_TOKEN` | 解码器鉴权 token（对应服务端 `ALW_API_TOKEN`） |
 | `RACCOON_PROXY` | 走代理（`http://` 或 `socks5://`） |
 | `RACCOON_DEVICE_DATA` | 覆盖 144 字节 DeviceData（万一以后值变了） |
 
@@ -403,7 +410,7 @@ magpie 的面板可以开在别的机器上（例如 `http://10.126.126.5:3430`�
 ## 常见问题
 
 **页面打不开 / 一直转圈**
-看 magpie 日志里有没有 `[raccoon-import] 导入/导出页面: http://127.0.0.1:39873/`。
+看 magpie 日志里有没有 `[raccoon-import] 设置页面: http://127.0.0.1:39873/`。
 端口被占的话在插件选项里换一个。
 
 **导入后界面看不到新账号**
