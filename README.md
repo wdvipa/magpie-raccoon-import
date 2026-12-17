@@ -192,6 +192,24 @@ InitCaptcha 签名与 deviceToken 结构工具给脚本用。）
 
 ---
 
+## 移动端登录奖励（「手机奖励」）
+
+App 端登录会发一笔一次性奖励（实测 3000 积分，约一年有效）。网页端 bundle 里的
+`grantLoginPoints()` 就是这个接口：
+
+```
+POST /api/web/mobile/v1/login/points/grant
+     headers: X-Client-Platform: app-android, X-Client-Version: v1.1.3
+     -> {data:{granted:true, popup:{display_name:"移动端登录奖励", points:3000, expire_at}}}
+```
+
+- 设置页「手动签到」表格里每行多了「手机奖励」按钮，另有「全部领手机奖励」。
+- 命令行：`node scripts/mobile.mjs --file 账号.json`（或 `--token <access>`）
+- 每个账号每周期只有第一次 `granted=true`，之后返回 `granted=false`（表示已领过）。
+  平台/版本要匹配：`app-ios` 或其它版本号实测都拿不到。
+
+---
+
 ## 注册（手机号 + 短信）
 
 插件能直接建号，验证码同样走上面的 HTTP 解码器（不启浏览器）：

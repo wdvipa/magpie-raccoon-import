@@ -419,6 +419,7 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   <div class="row">
     <button id="btnCheckRefresh">刷新列表</button>
     <button id="btnCheckAll">全部签到</button>
+    <button id="btnMobileAll">全部领手机奖励</button>
     <span class="status" id="checkStatus"></span>
   </div>
   <div id="checkTable" style="margin-top:12px"></div>
@@ -1083,7 +1084,10 @@ function renderCheckin() {
       <td>${esc(a.label || a.accountId)}</td>
       <td>${a.on ? '<span class="tag ok">启用</span>' : '<span class="tag off">停用</span>'}</td>
       <td class="check-msg">—</td>
-      <td><button class="mini" data-act="check" data-slot="${esc(a.id)}">领取</button></td>
+      <td>
+        <button class="mini" data-act="check" data-slot="${esc(a.id)}">领取</button>
+        <button class="mini" data-act="mobile" data-slot="${esc(a.id)}">手机奖励</button>
+      </td>
     </tr>`).join("");
   $("checkTable").innerHTML = `
     <table>
@@ -1125,11 +1129,50 @@ async function checkOne(btn) {
   }
 }
 
+async function mobileOne(btn) {
+  const tr = btn.closest("tr");
+  const cell = tr && tr.querySelector(".check-msg");
+  btn.disabled = true;
+  if (cell) cell.textContent = "领手机奖励…";
+  try {
+    const d = await api("api/mobile-grant", { slot: btn.dataset.slot });
+    const r = d.result || {};
+    if (cell) {
+      const tag = r.granted ? "ok" : "plan";
+      const text = r.granted
+        ? `${r.displayName || "移动端登录奖励"} +${r.points}${r.expireAt ? "（" + r.expireAt.slice(0, 10) + " 到期）" : ""}`
+        : "没有可领的移动端奖励（已领过）";
+      cell.innerHTML = `<span class="tag ${tag}">${r.granted ? "已领取" : "已领过"}</span> ${esc(text)}`;
+    }
+  } catch (e) {
+    if (cell) cell.innerHTML = `<span class="tag bad">失败</span> ${esc(String(e.message || e))}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$("btnMobileAll").onclick = async () => {
+  const btns = [...document.querySelectorAll('#checkTable button[data-act="mobile"]')];
+  if (!btns.length) return;
+  $("btnMobileAll").disabled = true;
+  $("checkStatus").textContent = `领手机奖励… 0/${btns.length}`;
+  let i = 0;
+  for (const b of btns) {
+    await mobileOne(b);
+    i += 1;
+    $("checkStatus").textContent = `领手机奖励… ${i}/${btns.length}`;
+  }
+  $("checkStatus").textContent = "完成";
+  $("btnMobileAll").disabled = false;
+};
+
 $("btnCheckRefresh").onclick = loadCheckin;
 
 $("checkTable").addEventListener("click", (e) => {
-  const btn = e.target.closest('button[data-act="check"]');
-  if (btn) checkOne(btn);
+  const check = e.target.closest('button[data-act="check"]');
+  if (check) return checkOne(check);
+  const mob = e.target.closest('button[data-act="mobile"]');
+  if (mob) return mobileOne(mob);
 });
 
 $("btnCheckAll").onclick = async () => {
