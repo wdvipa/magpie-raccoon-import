@@ -2,6 +2,13 @@
 
 ## 0.6.0（未发布）
 
+### 设置页底部新增「手动签到」表格
+
+- 列出 magpie 里的小浣熊账号（账号 / 启用状态 / 结果 / 操作），可逐个「领取」
+  当天每日积分，也可「全部签到」；验证码走页面配置的 HTTP 解码器。
+- 新增 `POST /api/checkin {slot}`：服务端按账号取 access token 调 `dailyClaim`，
+  返回 `{outcome, credit, message}`。
+
 ### 同步社区插件 `@magpie-community/opencode-raccoon-auth` 0.1.34
 
 - `vendor/opencode-raccoon-auth.mjs` 更新到社区版 0.1.34（2050 → 2471 行），
