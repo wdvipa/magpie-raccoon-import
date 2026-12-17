@@ -2,6 +2,17 @@
 
 ## 0.6.0（未发布）
 
+### 注册也走 HTTP 解码器（无浏览器）
+
+- 新增 `lib/register.mjs`：发短信验证码（验证码由 HTTP 解码器生成）、
+  短信登录建号、可选设密并自动反证；字段加密与前端一致
+  （Base64(IV‖AES-128-CFB)，key `senseraccoon2023`）。
+- 页面新增「注册」卡片（区号 / 手机号 / 短信码 / 可选密码与邀请码），
+  服务端新增 `POST /api/register/send`、`POST /api/register/complete`。
+- 新增 `scripts/register.mjs`：`send` / `complete` / `run`（轮询验证码文件）。
+- 修正两个 scene 混用：阿里云验证码用 `1pkmy0x3`，业务 scene 用 `login`
+  （混用会被阿里云回 `IllegalScene`）。
+
 ### 设置页底部新增「手动签到」表格
 
 - 列出 magpie 里的小浣熊账号（账号 / 启用状态 / 结果 / 操作），可逐个「领取」

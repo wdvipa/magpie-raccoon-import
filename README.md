@@ -192,6 +192,33 @@ InitCaptcha 签名与 deviceToken 结构工具给脚本用。）
 
 ---
 
+## 注册（手机号 + 短信）
+
+插件能直接建号，验证码同样走上面的 HTTP 解码器（不启浏览器）：
+
+- 设置页底部「注册」卡片：填区号 + 手机号 → 发送验证码 → 填 6 位短信码
+  （可选设置密码、邀请码）→ 完成注册。
+- 命令行（同一条链路）：
+
+```bash
+node scripts/register.mjs send --phone 13800138000 --area +86
+node scripts/register.mjs complete --phone 13800138000 --vid ver-xxx --code 123456 --password auto --out 账号.json
+node scripts/register.mjs run --phone 13800138000 --code-file ./_sms_code.txt --password auto
+```
+
+对应的页面服务接口：
+
+```
+POST /api/register/send      {phone, nationCode, scene?}  -> {verificationId, expiresIn, retryAfter}
+POST /api/register/complete  {phone, nationCode, verificationId, code, password?, inviteCode?}
+                             -> {uid, accountId, claims, hasRefresh, password:{set,loginOk}}
+```
+
+注意两个 `scene`：阿里云验证码的 SceneId 固定 `1pkmy0x3`（插件内部用），
+业务场景 `scene` 注册/登录都是 `login`。
+
+---
+
 ## 两种格式
 
 ### 格式 A：精简列表

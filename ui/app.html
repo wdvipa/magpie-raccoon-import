@@ -425,6 +425,40 @@ label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px
   <div class="msg" id="checkMsg"></div>
 </section>
 
+<!-- 注册 -->
+<section class="card">
+  <h2>注册 <span class="badge">手机号 + 短信</span></h2>
+  <p class="label" style="margin:0 0 12px">
+    自动完成验证码（走上面配置的解码器）并发短信；收到短信后填 6 位验证码即可建号。
+    可选设置密码，并会自动用密码登录反证一次。
+  </p>
+  <div class="row">
+    <label class="field"><span>区号</span>
+      <input id="regArea" type="text" placeholder="+86" style="width:110px" autocomplete="off">
+    </label>
+    <label class="field"><span>手机号</span>
+      <input id="regPhone" type="text" placeholder="13800138000" autocomplete="off">
+    </label>
+    <button id="btnRegSend" class="primary">发送验证码</button>
+  </div>
+  <div class="row">
+    <label class="field"><span>短信码</span>
+      <input id="regCode" type="text" placeholder="6 位数字" style="width:140px" autocomplete="off">
+    </label>
+    <label class="field"><span>密码（可选）</span>
+      <input id="regPass" type="password" placeholder="8~32 位，含大小写/数字/符号" autocomplete="new-password">
+    </label>
+    <button id="btnRegDone" class="primary">完成注册</button>
+  </div>
+  <div class="row">
+    <label class="field"><span>邀请码（可选）</span>
+      <input id="regInvite" type="text" placeholder="可留空" autocomplete="off">
+    </label>
+    <span class="status" id="regStatus"></span>
+  </div>
+  <div class="msg" id="regMsg"></div>
+</section>
+
 <script>
 const TOKEN = "__AB_TOKEN__";
 const PORT = "__AB_PORT__";
@@ -1111,6 +1145,69 @@ $("btnCheckAll").onclick = async () => {
   }
   $("checkStatus").textContent = "完成";
   $("btnCheckAll").disabled = false;
+};
+
+// ---------------------------------------------------------------- 注册
+
+let regState = { verificationId: "", phone: "", area: "" };
+
+$("btnRegSend").onclick = async () => {
+  hide("regMsg");
+  $("btnRegSend").disabled = true;
+  $("regStatus").textContent = "发送中…";
+  try {
+    const phone = $("regPhone").value.trim().replace(/[\s-]/g, "");
+    const area = $("regArea").value.trim() || "+86";
+    if (!phone) throw new Error("先填手机号");
+    const d = await api("api/register/send", { phone, nationCode: area });
+    regState = { verificationId: d.verificationId, phone: d.phone, area: d.nationCode };
+    $("regArea").value = d.nationCode;
+    $("regStatus").textContent = "";
+    show("regMsg", "ok", `已发送（verification_id ${d.verificationId}，${d.expiresIn}s 内有效，${d.retryAfter}s 后可重发）`);
+    $("regCode").focus();
+  } catch (e) {
+    $("regStatus").textContent = "";
+    show("regMsg", "err", String(e.message || e));
+  } finally {
+    $("btnRegSend").disabled = false;
+  }
+};
+
+$("btnRegDone").onclick = async () => {
+  hide("regMsg");
+  $("btnRegDone").disabled = true;
+  $("regStatus").textContent = "提交中…";
+  try {
+    const phone = $("regPhone").value.trim().replace(/[\s-]/g, "");
+    const area = $("regArea").value.trim() || regState.area || "+86";
+    const code = $("regCode").value.replace(/\D/g, "");
+    const password = $("regPass").value;
+    const inviteCode = $("regInvite").value.trim();
+    if (!regState.verificationId) throw new Error("先点「发送验证码」");
+    if (code.length !== 6) throw new Error("短信验证码是 6 位数字");
+    const d = await api("api/register/complete", {
+      phone: regState.phone || phone,
+      nationCode: regState.area || area,
+      verificationId: regState.verificationId,
+      code,
+      password,
+      inviteCode,
+    });
+    $("regStatus").textContent = "";
+    const bits = [`uid ${d.uid || "(空)"}`, `access ${d.accessLen} 字符`];
+    if (d.hasRefresh) bits.push("有 refresh");
+    if (d.password) bits.push(d.password.loginOk ? "密码已生效" : `设密后登录失败：${d.password.loginError || "?"}`);
+    show("regMsg", "ok", "注册成功：" + bits.join("，"));
+    regState = { verificationId: "", phone: "", area: "" };
+    $("regCode").value = "";
+    await loadAccounts();
+    await loadCheckin();
+  } catch (e) {
+    $("regStatus").textContent = "";
+    show("regMsg", "err", String(e.message || e));
+  } finally {
+    $("btnRegDone").disabled = false;
+  }
 };
 
 // ---------------------------------------------------------------- 启动
