@@ -212,6 +212,38 @@ POST /api/web/mobile/v1/login/points/grant
 
 ## 两种格式
 
+### 格式 C：无账号/密码的精简包
+
+另一套导出工具产出的格式（没有 phone / area / password，只有 uid + token + 积分）：
+
+```json
+{
+  "uid": "8720571",
+  "nickname": "8720571",
+  "access_token": "eyJ...",
+  "refresh_token": "eyJ...",
+  "paid_until": "2025-05-06T08:00:00+08:00",
+  "expires_at": 1797613516000,
+  "credit": 9000,
+  "checked_in": "2026-12-18"
+}
+```
+
+解析规则：
+
+| 目标 | 来源 |
+|---|---|
+| access / refresh | `access_token` / `refresh_token`（也认 `tk`/`at`/`rt`） |
+| 积分 | `credit`（也认 `积分`/`points`/`credits`/`balance`） |
+| 有效期 | `expires_at`（毫秒或秒都可以） |
+| 区号 | 字段缺失时取 JWT claims 的 `nation_code`（如 `"60"` → `+60`） |
+| 账号 | 字段缺失时退到 `nickname`（这套格式里它就是号码） |
+| 显示名 | 掩码手机号（`872****0571`） |
+
+已实测：`node scripts/import.mjs 账号.json --dry-run` → `解析出 1 个账号 … [待导入] 872****0571`。
+
+---
+
 ### 格式 A：精简列表
 
 ```json
