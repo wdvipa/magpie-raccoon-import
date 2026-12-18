@@ -54,7 +54,7 @@
   插件机器不再需要 Python / py312 / 本机求解器，只要能连到接口。
 - 新增 `RACCOON_CAPTCHA_API_TOKEN`，对应服务端 `ALW_API_TOKEN`（`Authorization: Bearer`）。
 - 接口连不上或求解失败时，自动回落纯协议 → 飞林 → 浏览器链路。
-- 服务端代码：`阿里无感/server.py`（`server.cmd` 一键启动），
+- 服务端代码：独立解码器服务（一键启动脚本随服务一起分发），
   接口契约见该目录 `README.md` 第二点五节。
 
 ### 验证码：纯 Node 能跑通阿里云 SDK，但**服务端大概率仍拒**

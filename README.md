@@ -159,7 +159,7 @@ magpie 的账号列表里点签到时，本插件会把当天的每日积分领�
 
 验证码只走 **HTTP 解码器**（唯一来源）：
 
-插件把 scene 转发给独立的「阿里无感」Node 服务（默认 `http://127.0.0.1:8787`，
+插件把 scene 转发给独立的解码器服务（默认 `http://127.0.0.1:8787`，
 `RACCOON_CAPTCHA_API` 可改，设 `off` 关闭），由它生成四元组
 `{sceneId, certifyId, deviceToken, data}`；插件只负责转发与提交。
 
