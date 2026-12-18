@@ -68,7 +68,6 @@
     "test:claim": "node scripts/test-claim.mjs",
     "test:hygiene": "node scripts/test-hygiene.mjs",
     "test:all": "node scripts/test-hygiene.mjs && node scripts/test-claim.mjs",
-    "register": "node scripts/register.mjs",
     "mobile": "node scripts/mobile.mjs"
   }
 }

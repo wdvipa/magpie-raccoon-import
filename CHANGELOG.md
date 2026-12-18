@@ -2,31 +2,15 @@
 
 ## 0.6.0（未发布）
 
-### 注册也走 HTTP 解码器（无浏览器）
-
-- 新增 `setAccountPassword()` 与 `register.mjs setpass`：给已有账号补设密码，
-  自动吸收 `set_password` 轮换出的新 token，并用 `login_with_password` 反证
-  （`nation_code` 用纯数字 `86`，带 `+` 会 `params_unsupport_error`）。
-
-- 新增 `lib/register.mjs`：发短信验证码（验证码由 HTTP 解码器生成）、
-  短信登录建号、可选设密并自动反证；字段加密与前端一致
-  （Base64(IV‖AES-128-CFB)，key `senseraccoon2023`）。
-- 页面新增「注册」卡片（区号 / 手机号 / 短信码 / 可选密码与邀请码），
-  服务端新增 `POST /api/register/send`、`POST /api/register/complete`。
-- 新增 `scripts/register.mjs`：`send` / `complete` / `run`（轮询验证码文件）。
-- 修正两个 scene 混用：阿里云验证码用 `1pkmy0x3`，业务 scene 用 `login`
-  （混用会被阿里云回 `IllegalScene`）。
-
 ### 设置页底部新增「手动签到」表格
-
-- 同表格新增「手机奖励」：`POST /api/web/mobile/v1/login/points/grant`
-  （`X-Client-Platform: app-android` + `X-Client-Version: v1.1.3`，实测 3000 积分）；
-  新增 `lib/mobile.mjs`、`scripts/mobile.mjs`（`npm run mobile`）。
 
 - 列出 magpie 里的小浣熊账号（账号 / 启用状态 / 结果 / 操作），可逐个「领取」
   当天每日积分，也可「全部签到」；验证码走页面配置的 HTTP 解码器。
 - 新增 `POST /api/checkin {slot}`：服务端按账号取 access token 调 `dailyClaim`，
   返回 `{outcome, credit, message}`。
+- 同表格新增「手机奖励」：`POST /api/web/mobile/v1/login/points/grant`
+  （`X-Client-Platform: app-android` + `X-Client-Version: v1.1.3`，实测 3000 积分）；
+  新增 `lib/mobile.mjs`、`scripts/mobile.mjs`（`npm run mobile`）。
 
 ### 同步社区插件 `@magpie-community/opencode-raccoon-auth` 0.1.34
 
