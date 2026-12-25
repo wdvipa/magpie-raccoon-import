@@ -1,5 +1,22 @@
 # 更新记录
 
+## 0.7.0（2026-12-25）
+
+### 同步社区插件 `@magpie-community/opencode-raccoon-auth` 0.1.46
+
+- `vendor/opencode-raccoon-auth.mjs` 从社区版 0.1.34 更新到 0.1.46
+  （上游 commit 6d778502），`vendor/README-upstream.md` 同步。
+  vendor 此前为上游原样副本、无本地改动，本次整份替换。
+
+### 403 自动标记账号不可用并换号
+
+- 聊天请求返回账号级 403（JSON 业务 code/文案）时，改答 429 +
+  `resets_at`/`Retry-After`（24 小时），magpie 据此标记该账号不可用
+  并切换到其他账号，不再反复打同一个坏账号。
+- WAF 403（空 body/非 JSON）与 200114 模型服务拒绝不标记——
+  那是全账号问题，标记只会把账号池逐个杀光。
+- 新增 `scripts/test-forbidden.mjs` 回归测试。
+
 ## 0.6.0（2026-12-18）
 
 ### 导入兼容「无账号/密码」格式（uid + token + credit）

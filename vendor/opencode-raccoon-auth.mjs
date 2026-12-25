@@ -473,12 +473,15 @@ async function callRefreshApi(refreshToken) {
 
 async function renewToken(a, save) {
   const key = a.refresh
-  const done = renewed.get(key)
-  if (done && Date.now() - done.at < KEEP_RENEWED_MS) {
-    const merged = { ...a, ...done.next }
-    await save?.(merged)
+  // a browser sign-in's refresh token is its access token, and Raccoon hands
+  // the same one back (plugins#2827): nothing to save
+  const keep = async (next) => {
+    const merged = { ...a, ...next }
+    if (next.access !== a.access || next.refresh !== a.refresh) await save?.(merged)
     return merged
   }
+  const done = renewed.get(key)
+  if (done && Date.now() - done.at < KEEP_RENEWED_MS) return keep(done.next)
   let r = renewing.get(key)
   if (!r) {
     r = (async () => {
@@ -488,10 +491,7 @@ async function renewToken(a, save) {
     })().finally(() => renewing.delete(key))
     renewing.set(key, r)
   }
-  const next = await r
-  const merged = { ...a, ...next }
-  await save?.(merged)
-  return merged
+  return keep(await r)
 }
 
 // SETTLE_MS are the waits, one after another, for a save another process
@@ -710,6 +710,12 @@ async function currentAuth(client, auth, force = false, opts = {}) {
   let next
   try {
     next = await renewToken(a, save)
+    // handed back what has ended: Raccoon has no newer one to give (#2827)
+    if (isStale(next, 0)) {
+      const err = new Error("商汤小浣熊登录已到期，小浣熊没有签发新 Token，无法自动续期，请重新登录")
+      err.signIn = "expired"
+      throw err
+    }
   } catch (e) {
     // spent by someone else (another process of magpie's), who saved the
     // new one, or is saving it: that one is used. Expired only when the
@@ -720,12 +726,66 @@ async function currentAuth(client, auth, force = false, opts = {}) {
     const theirs = await currentAuth(client, now, false, { ...opts, again: again + 1 })
     return { a: theirs.a, didRenew: true }
   }
-  return { a: next, didRenew: true }
+  // the same token back is no renewal: it is used to its end, and magpie
+  // isn't told the sign-in was renewed (plugins#2827)
+  return { a: next, didRenew: alreadyRenewed || next.access !== a.access }
 }
 
 // ---- Models catalog ---------------------------------------------------------
 
-let catalogCache = { origin: "", models: null, at: 0 }
+//
+// The catalog is the account's own. Raccoon lists a paid account's models with
+// a "-p" suffix on every id (`sn-qwen4-max-p`) and a free account's without one
+// (`sn-kimi-k3-1-pro`), and a paid account is listed models a free one is not
+// (`sn-qwen4-max`). magpie asks each account's list with that account's own
+// sign-in (host.js: `ph.models(given, { auth: authCopy(k) })`) and tries the
+// accounts that list a model first, so one account's list must never answer for
+// another: a cache shared by every account gave the free account's bare ids to
+// the paid ones, and the paid ones' `-p` ids to it, for as long as the entry
+// was fresh.
+const CATALOG_MAX_ACCOUNTS = 32
+// catalogs keeps each account's list: `${base}\n${accountKey}` → { models, at }.
+const catalogs = new Map()
+// catalogPending is the read under way for a key, so two asks share one fetch.
+const catalogPending = new Map()
+// kinds are the spellings of catalog this host has read: "paid" for one that
+// puts "-p" on its ids, "free" for one that does not. A model is listed once,
+// without the suffix, only once both have been read: with one kind alone the
+// vendor's own ids say everything, and nothing a user picked changes.
+const kinds = new Set()
+// kindsWait is how long a listing waits for the other kind to be read. The host
+// asks every account side by side, so a second account's catalog lands within a
+// moment of the first; the wait keeps a listing from depending on which was read
+// first. A host with one kind alone waits it out, once a listing.
+const kindsWait = { ms: 150 }
+
+// accountKeyOf names the account a sign-in belongs to without keeping its
+// token: the account's own id or uid when the record has one, else a digest of
+// the access token (a record with neither, and a token renewed in between).
+function accountKeyOf(a) {
+  const id = String(a?.accountId ?? a?.uid ?? "").trim()
+  if (id) return id
+  const access = stripBearer(a?.access ?? "")
+  return access ? createHash("sha256").update(access).digest("hex").slice(0, 16) : ""
+}
+
+const catalogKey = (base, accountKey) => `${base}\n${accountKey}`
+
+function keepCatalog(key, models) {
+  catalogs.delete(key)
+  catalogs.set(key, { models, at: Date.now() })
+  // the least recently read accounts go first when the map is full
+  while (catalogs.size > CATALOG_MAX_ACCOUNTS) catalogs.delete(catalogs.keys().next().value)
+}
+
+// catalogOf is the account's own list as last read, or null when none was.
+function catalogOf(accountKey) {
+  return catalogs.get(catalogKey(llmBase(), accountKey))?.models ?? null
+}
+
+// outputsNamed remembers the models whose output limit the vendor's catalog
+// names, as apart from the 64,000 a catalog that names none is given.
+const outputsNamed = new WeakSet()
 
 function numOf(v) {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.trim()) : NaN
@@ -805,6 +865,27 @@ function levelForEffort(effort, thinking) {
   return ordered[index]?.value ?? null
 }
 
+// objectParams gives every Chat Completions function tool whose parameters
+// schema says no type the type a tool's arguments always have, an object, and
+// an empty properties map when it has none. SenseTime answers a tool with
+// `"parameters": {}` (what dsh sends for list_agents) with 400 "tools.N.
+// function.parameters must be a JSON Schema of type object" (plugins#2768),
+// so one argument-less tool fails the whole turn. A schema that names a type
+// goes as given, and nothing below the root is touched. Returns whether the
+// body changed.
+function objectParams(body) {
+  if (!body || typeof body !== "object" || !Array.isArray(body.tools)) return false
+  let changed = false
+  for (const tool of body.tools) {
+    const fn = tool && typeof tool === "object" ? tool.function : null
+    const p = fn && typeof fn === "object" ? fn.parameters : undefined
+    if (!p || typeof p !== "object" || Array.isArray(p) || "type" in p) continue
+    fn.parameters = { type: "object", ...p, ...(p.properties ? {} : { properties: {} }) }
+    changed = true
+  }
+  return changed
+}
+
 // applyThinkingLevel rewrites a request body for the vendor: the level is set for
 // the effort asked for, and the effort name never goes out — the vendor reads it
 // as a different knob and thinks measurably less when it sees one, so once the
@@ -858,7 +939,7 @@ function variantsFor(thinking) {
 // same model have to meet: the id the catalog carries (which some builds suffix
 // with "-p"), the bare id a client asks for, and the id the gateway prefixes with
 // its provider.
-function thinkingOf(modelId, models = catalogCache.models) {
+function thinkingOf(modelId, models) {
   const id = String(modelId ?? "").trim()
   if (!id) return null
   const bare = id.includes("/") ? id.slice(id.lastIndexOf("/") + 1) : id
@@ -867,6 +948,62 @@ function thinkingOf(modelId, models = catalogCache.models) {
   if (!wanted) return null
   const hit = (models ?? []).find((m) => norm(m.id) === wanted)
   return hit?.thinking ?? null
+}
+
+// modelFor names the model an account's own catalog gives a request: the id as
+// asked when the account lists it, the account's own spelling of it when it
+// lists the other one (a paid account's "-p" id for a bare one, a free
+// account's bare id for a "-p" one), and null when it lists neither. A
+// gateway's provider prefix (`raccoon/…`) is not part of a vendor's id.
+function modelFor(requestedModel, models) {
+  const asked = String(requestedModel ?? "").trim()
+  if (!asked) return null
+  const bare = asked.includes("/") ? asked.slice(asked.lastIndexOf("/") + 1) : asked
+  const ids = new Set((models ?? []).map((m) => String(m?.id ?? "")))
+  if (ids.has(bare)) return asked
+  const other = bare.endsWith("-p") ? bare.slice(0, -2) : `${bare}-p`
+  return ids.has(other) ? other : null
+}
+
+// capOutput lowers a request's output limit to what the model takes. Raccoon
+// refuses a chat whose `max_completion_tokens` is above the model's own
+// `params.max_tokens` ("model[MiniMax-M4] does not support max tokens > 262144
+// (2013)", measured; `max_tokens` is not checked, 4,194,304 was served), and an
+// agent that asks for the window it was told — a routing group's 1M, pi-ai's 4M
+// default — is then refused outright, with no other member tried. Only a limit
+// the catalog names caps: the 64,000 a catalog that names none is given is a
+// guess, and a guess never shortens a request. Returns true when the body changed.
+function capOutput(body, model) {
+  const limit = model?.output
+  if (!body || typeof body !== "object" || !outputsNamed.has(model) || !Number.isFinite(limit) || limit <= 0) return false
+  let changed = false
+  for (const field of ["max_tokens", "max_completion_tokens"]) {
+    if (typeof body[field] === "number" && body[field] > limit) {
+      body[field] = limit
+      changed = true
+    }
+  }
+  return changed
+}
+
+// unservedAnswer says an account does not serve a model, in the words magpie
+// reads as the model's own refusal (provider.ModelUnserved): a 403 or 404 that
+// names the model, with nothing of a quota, a balance or a rate limit, fails the
+// request over to the provider's next account and leaves the sign-in alone. A
+// 401 for a model marked every account as needing a new sign-in (plugins#468).
+function unservedAnswer(requestedModel, signInState) {
+  const named = String(requestedModel ?? "").slice(0, 120)
+  return new Response(
+    JSON.stringify({
+      error: {
+        message: `商汤小浣熊: this account does not serve model ${named} (model_not_found)`,
+        type: "invalid_request_error",
+        code: "model_not_found",
+        param: "model",
+      },
+    }),
+    { status: 404, headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": signInState } },
+  )
 }
 
 function parseCatalog(payload) {
@@ -884,7 +1021,8 @@ function parseCatalog(payload) {
       const tags = (Array.isArray(entry?.tags) ? entry.tags : []).map((t) => String(t ?? "").trim().toLowerCase()).filter(Boolean)
       const images = tags.some((t) => t === "vision" || t === "image" || t === "image-understanding")
       const context = Math.floor(numOf(entry?.context_window ?? entry?.contextWindow ?? entry?.params?.context_window ?? entry?.params?.contextWindow) || 200_000)
-      const output = Math.floor(numOf(entry?.max_tokens ?? entry?.maxTokens ?? entry?.params?.max_tokens ?? entry?.params?.maxTokens) || 64_000)
+      const listedOutput = numOf(entry?.max_tokens ?? entry?.maxTokens ?? entry?.params?.max_tokens ?? entry?.params?.maxTokens)
+      const output = Math.floor(listedOutput || 64_000)
       const baseRate = numOf(entry?.billing_multiplier)
       const effRate = numOf(entry?.billing_effective_multiplier)
       const rate = effRate ?? baseRate
@@ -897,7 +1035,7 @@ function parseCatalog(payload) {
       const rawThinking = entry?.params?.raccoon_thinking
       const thinking = normalizeRaccoonThinking(rawThinking)
       const declaresThinking = !!rawThinking && typeof rawThinking === "object" && !Array.isArray(rawThinking)
-      out.push({
+      const model = {
         id,
         name: displayName,
         context,
@@ -908,7 +1046,9 @@ function parseCatalog(payload) {
         free,
         ...(rate !== undefined ? { rate } : {}),
         ...(rateWas !== undefined ? { rateWas } : {}),
-      })
+      }
+      if (Number.isFinite(listedOutput)) outputsNamed.add(model)
+      out.push(model)
     }
   }
   if (!seen.has("raccoon-chat-ml-5-5")) {
@@ -917,23 +1057,95 @@ function parseCatalog(payload) {
   return out
 }
 
-async function fetchLiveModels(token) {
-  const base = llmBase()
-  if (catalogCache.models && catalogCache.origin === base && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
-    return catalogCache.models
+// Raccoon refuses the model service itself with code 200114, HTTP 403
+// "当前请求无权访问模型服务": on 2026-12-23 six accounts and Raccoon's own
+// desktop client stopped getting a catalog while the balance, the sign-in and
+// the account's other routes all answered 200 (plugins#2917). It is not the
+// 429 family (200108 a rate limit, 200109 a restriction), so no account is
+// rested for it: the read is told apart from a broken answer and the vendor's
+// own words are kept.
+const NO_SERVICE_CODE = 200114
+
+// catalogSaid is the refusal last logged, so a listing refreshed every few
+// minutes doesn't repeat one line each time (plugins#2917).
+let catalogSaid = ""
+
+// refusedCatalog is the error for an answer that is no catalog: Raccoon's
+// 200114 and its words when it declined to serve the model list, the status
+// alone for any other. The list is what a user takes for the plugin working,
+// so the message says which side refused.
+async function refusedCatalog(res) {
+  let text = ""
+  try {
+    text = await res.clone().text()
+  } catch {}
+  let payload = null
+  try {
+    payload = JSON.parse(text)
+  } catch {}
+  const code = [payload?.code, payload?.error?.code].find((c) => c != null && String(c).trim() === String(NO_SERVICE_CODE))
+  if (code != null) {
+    const said = vendorErrorText(payload, "当前请求无权访问模型服务")
+    return new Error(`HTTP ${res.status} [${NO_SERVICE_CODE}] 上游拒绝模型服务：${said}`)
   }
-  const headers = { Accept: "application/json" }
-  if (token) headers.Authorization = "Bearer " + stripBearer(token)
-  const res = await fetch(`${base}/model_catalog`, {
-    headers,
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const payload = await res.json()
-  const models = parseCatalog(payload)
-  if (!models.length) throw new Error("empty catalog")
-  catalogCache = { origin: base, models, at: Date.now() }
-  return models
+  return new Error(`HTTP ${res.status}`)
+}
+
+async function fetchLiveModels(token, accountKey = "", { refresh = false } = {}) {
+  const base = llmBase()
+  const key = catalogKey(base, accountKey)
+  const kept = catalogs.get(key)
+  if (!refresh && kept && Date.now() - kept.at < CATALOG_TTL_MS) {
+    noteKind(kept.models)
+    return kept.models
+  }
+  const running = catalogPending.get(key)
+  if (running) return running
+  const read = (async () => {
+    const headers = { Accept: "application/json" }
+    if (token) headers.Authorization = "Bearer " + stripBearer(token)
+    const res = await fetch(`${base}/model_catalog`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) {
+      const refused = await refusedCatalog(res)
+      if (refused.message !== catalogSaid) {
+        catalogSaid = refused.message
+        console.warn(`raccoon: the account's model list was refused (${refused.message}); serving the built-in list until it reads`)
+      }
+      throw refused
+    }
+    const payload = await res.json()
+    const models = parseCatalog(payload)
+    if (!models.length) throw new Error("empty catalog")
+    catalogSaid = ""
+    noteKind(models)
+    keepCatalog(key, models)
+    return models
+  })()
+  catalogPending.set(key, read)
+  try {
+    return await read
+  } finally {
+    if (catalogPending.get(key) === read) catalogPending.delete(key)
+  }
+}
+
+// noteKind records which spelling of catalog models is: the kind this host has
+// now read.
+function noteKind(models) {
+  kinds.add((models ?? []).some((m) => /-p$/.test(String(m?.id ?? ""))) ? "paid" : "free")
+}
+
+// settled says whether both kinds have been read, waiting kindsWait.ms for the
+// other one when only one has been: a listing that has read one kind alone keeps
+// the vendor's ids, so it must not answer before the account asked beside it has
+// had its moment to be read.
+async function settled() {
+  const until = Date.now() + kindsWait.ms
+  while (kinds.size < 2 && Date.now() < until) await new Promise((r) => setTimeout(r, 10))
+  return kinds.size >= 2
 }
 
 // warmCatalog reads the catalog for a chat request that arrives before any model
@@ -942,16 +1154,22 @@ async function fetchLiveModels(token) {
 // request up for fetchLiveModels' 10s.
 const WARM_WAIT_MS = 2_000
 const WARM_RETRY_MS = 60_000
-let catalogWarm = { origin: "", retryAt: 0, pending: null }
+// catalogWarm keeps, per account, the read a chat is waiting for and when a read
+// that failed may be tried again.
+const catalogWarm = new Map()
 
-async function warmCatalog(token) {
-  const base = llmBase()
-  if (catalogCache.models && catalogCache.origin === base) return
-  if (catalogWarm.origin !== base) catalogWarm = { origin: base, retryAt: 0, pending: null }
-  const w = catalogWarm
+async function warmCatalog(token, accountKey = "") {
+  const key = catalogKey(llmBase(), accountKey)
+  if (catalogs.has(key)) return
+  let w = catalogWarm.get(key)
+  if (!w) {
+    w = { retryAt: 0, pending: null }
+    catalogWarm.set(key, w)
+    while (catalogWarm.size > CATALOG_MAX_ACCOUNTS) catalogWarm.delete(catalogWarm.keys().next().value)
+  }
   if (!w.pending) {
     if (Date.now() < w.retryAt) return
-    w.pending = fetchLiveModels(token)
+    w.pending = fetchLiveModels(token, accountKey)
       .catch(() => {
         w.retryAt = Date.now() + WARM_RETRY_MS
       })
@@ -1019,6 +1237,44 @@ function runtimeModel(provider, m) {
   }
 }
 
+// listedModels is an account's catalog as magpie lists it.
+//
+// With both kinds of account on this host (mixed), each model is listed once,
+// under the id without the "-p" a paid account's catalog puts on every model.
+// Raccoon gives a paid account `sn-kimi-k3-1-pro-p` and a free one
+// `sn-kimi-k3-1-pro`; listed as the vendor spells them, one model is two in
+// every picker, and a routing group has to be told which accounts may serve
+// which. A request goes out as the serving account's own catalog spells it
+// (modelFor), and a model only a paid account is given is listed by that
+// account alone. Each model says it was listed by `<id>-p` before (`former`):
+// a pick, a group member, a fallback or an agent's setting naming that id stays
+// this model's, and the request reaches the loader under it. The host takes a
+// model's entry from the first account that lists it, so an account whose own
+// catalog never carried the `-p` says it too; an id no account lists is one no
+// picker offers.
+//
+// With one kind alone, the vendor's ids are listed as they are: they say
+// everything already, and nothing a user picked changes. A paid account's model
+// then says the id without the suffix was its model's (`former`), the id a host
+// that comes to hold both kinds lists it under. An account whose catalog carries
+// both spellings of one model keeps the first of each kind.
+function listedModels(provider, models, mixed) {
+  const out = {}
+  for (const m of models ?? []) {
+    const vendorId = String(m?.id ?? "")
+    const id = vendorId.replace(/-p$/, "")
+    if (!id) continue
+    if (mixed) {
+      if (out[id]) continue
+      out[id] = { ...runtimeModel(provider, { ...m, id }), former: [`${id}-p`] }
+    } else {
+      if (out[vendorId]) continue
+      out[vendorId] = { ...runtimeModel(provider, m), ...(vendorId !== id ? { former: [id] } : {}) }
+    }
+  }
+  return out
+}
+
 // ---- An account Raccoon restricted ------------------------------------------
 //
 // Raccoon answers a chat on an account its risk control flagged with code
@@ -1075,6 +1331,117 @@ async function restrictedAnswer(res, signInState, secret) {
       headers: {
         "Content-Type": "application/json",
         "Retry-After": String(RESTRICTED_REST_S),
+        "X-Magpie-Sign-In": signInState,
+      },
+    },
+  )
+}
+
+// ---- Credits short -----------------------------------------------------------
+//
+// CREDITS_CODE is Raccoon's 1000007 ("积分余额不足，请充值后重试"): the account's
+// credits do not cover the request. It is the vendor's own code for a short
+// balance, and it says nothing about the sign-in: the account is neither
+// signed out nor banned (plugins#2792).
+//
+// The catalog may call the model free (billing_effective_multiplier 0, a
+// promo), and the vendor refuses it all the same on an account whose balance
+// is short: the reporter was refused on sn-sensenova-6-9-flash, a model the
+// catalog marks free, with 85 credits on the account. So the refusal is about
+// the balance, not about what the model costs.
+const CREDITS_CODE = 1000007
+
+// creditsSaid says a refusal's body is Raccoon's 1000007: as its code, at the
+// top or under error, or written in its words ("… [1000007]").
+function creditsSaid(payload, text) {
+  if ([payload?.code, payload?.error?.code].some((c) => c != null && String(c).trim() === String(CREDITS_CODE))) return true
+  return text.includes(`[${CREDITS_CODE}]`)
+}
+
+// creditsAnswer is the answer for res when Raccoon's 400 carries code
+// 1000007, and null for any other answer, which goes on as it came. Only a
+// 400's body is read here: it is the status the refusal comes with, and any
+// other answer, a stream above all, is left unread.
+//
+// Raccoon's own words are kept, and the plugin's are added beside them: the
+// account's credits are short, and a model the catalog marks free may be
+// refused as well unless the account holds a balance (plugins#2792). A user
+// on a free model is told what the refusal means instead of reading a bare
+// "insufficient credits". The sign-in is left alone.
+async function creditsAnswer(res, signInState, secret) {
+  if (res.status !== 400) return null
+  let text = ""
+  try {
+    text = await res.clone().text()
+  } catch {
+    return null
+  }
+  let payload = null
+  try {
+    payload = JSON.parse(text)
+  } catch {}
+  if (!creditsSaid(payload, text)) return null
+  res.body?.cancel().catch(() => {})
+  const fromJson = vendorErrorText(payload, "")
+  const said = (fromJson ? maskSaid(fromJson, secret) : replySaid(text, secret)) || "积分余额不足，请充值后重试"
+  const message = `${said}${said.includes(String(CREDITS_CODE)) ? "" : ` [${CREDITS_CODE}]`}（这个账号的积分不够这次请求；目录里标为限免（免费）的模型，也可能需要账户里有余额才会放行）`
+  return new Response(
+    JSON.stringify({ error: { message, type: "insufficient_quota", code: CREDITS_CODE } }),
+    {
+      status: 400,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Magpie-Sign-In": signInState,
+      },
+    },
+  )
+}
+
+// ---- Account forbidden (local patch, magpie-raccoon-import) -----------------
+//
+// A chat refused with an account-level HTTP 403 (a JSON body carrying the
+// vendor's own code/words: banned, no permission for this account, ...) means
+// this account is unusable, yet passed on bare magpie keeps asking it and
+// every request fails on the same account instead of switching. Answered
+// instead like the 200109 restriction above: a 429 with resets_at +
+// Retry-After, so magpie marks the account unavailable (rested 24h) and
+// fails the request over to the next account.
+//
+// Two 403s are NOT the account's fault and go on untouched:
+// - WAF 403: empty or non-JSON body (Volcengine WAF in front of the bare
+//   domain, plugins#2429) -- every account would fail the same way.
+// - code 200114 (NO_SERVICE_CODE): the model service itself refused, seen
+//   across accounts and the desktop client at once (plugins#2917).
+const FORBIDDEN_REST_S = 24 * 60 * 60
+
+async function forbiddenAnswer(res, signInState, secret) {
+  if (res.status !== 403) return null
+  let text = ""
+  try {
+    text = await res.clone().text()
+  } catch {
+    return null
+  }
+  let payload = null
+  try {
+    payload = JSON.parse(text)
+  } catch {}
+  if (!payload || typeof payload !== "object") return null // WAF / non-JSON
+  const code = [payload?.code, payload?.error?.code].find((c) => c != null && String(c).trim() !== "")
+  if (code != null && String(code).trim() === String(NO_SERVICE_CODE)) return null
+  const said0 = vendorErrorText(payload, "")
+  if (code == null && !said0) return null // no vendor words: not account-level
+  res.body?.cancel().catch(() => {})
+  const said = (said0 ? maskSaid(said0, secret) : replySaid(text, secret)) || "商汤小浣熊拒绝了这个账号（403）"
+  const message = `${said}（这个账号已标记不可用，暂停使用 24 小时并切换到其他账号）`
+  const resetsAt = Math.ceil(Date.now() / 1000) + FORBIDDEN_REST_S
+  return new Response(
+    JSON.stringify({ error: { message, type: "raccoon_forbidden", code: code ?? 403, resets_at: resetsAt } }),
+    {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json",
+        "Retry-After": String(FORBIDDEN_REST_S),
         "X-Magpie-Sign-In": signInState,
       },
     },
@@ -1772,7 +2139,10 @@ async function performCheckIn(a, save) {
     // the onboarding grant answered for itself; the day's grant is unknown
     if (onboardingPts > 0) {
       return {
-        outcome: "claimed",
+        // the day's credits still wait for their captcha, so the check-in
+        // reads captcha (with the credit it did claim): a claimed row keeps
+        // the message in its tooltip alone (plugins #2226)
+        outcome: claim === "claimable" ? "captcha" : "claimed",
         credit: onboardingPts,
         message: `桌面端首次登录奖励 +${onboardingPts}` + (claim === "claimable" ? `；${DAILY_CLAIM_HINT}` : ""),
       }
@@ -1810,7 +2180,10 @@ async function performCheckIn(a, save) {
   const totalCredit = newlyGranted
   if (totalCredit > 0) {
     return {
-      outcome: "claimed",
+      // the day's credits still wait for their captcha, so the check-in reads
+      // captcha (with the credit it did claim): a claimed row keeps the
+      // message in its tooltip alone (plugins #2226)
+      outcome: claim === "claimable" ? "captcha" : "claimed",
       credit: totalCredit,
       // the onboarding grant came, and the day's credits still wait
       message: `${names.join(" + ") || "今日积分"} +${totalCredit}` + (claim === "claimable" ? `；${DAILY_CLAIM_HINT}` : ""),
@@ -2161,16 +2534,20 @@ export const RaccoonAuthPlugin = async ({ client, magpie } = {}) => {
     },
     provider: {
       id: PROVIDER_ID,
-      async models(provider, { auth } = {}) {
+      async models(provider, { auth, refresh } = {}) {
         try {
           let token = ""
+          let accountKey = ""
           if (auth?.type === "oauth" && (auth.access || auth.source === "desktop")) {
             const { a } = await currentAuth(client, auth)
             token = a.access
+            accountKey = accountKeyOf(a)
           }
-          const ms = await fetchLiveModels(token)
+          // the user's own refresh asks the vendor again, as it does of every
+          // plugin that reads it (`refresh: true` beside `auth`)
+          const ms = await fetchLiveModels(token, accountKey, { refresh: refresh === true })
           if (!ms.length) return fellBack(provider.models)
-          return Object.fromEntries(ms.map((m) => [m.id, runtimeModel(provider, m)]))
+          return listedModels(provider, ms, await settled())
         } catch {
           // the defaults aren't this account's list: magpie keeps the one
           // it read last, or takes the account to serve every model
@@ -2247,6 +2624,10 @@ export const RaccoonAuthPlugin = async ({ client, magpie } = {}) => {
                 parsedBody = JSON.parse(bodyText)
               }
             }
+            if (chatPath && objectParams(parsedBody)) {
+              bodyText = JSON.stringify(parsedBody)
+              parsedBody = JSON.parse(bodyText)
+            }
 
             let a
             let didRenew = false
@@ -2273,11 +2654,39 @@ export const RaccoonAuthPlugin = async ({ client, magpie } = {}) => {
             // The levels a model takes come from the catalog. Warm it here, and
             // again when the base URL changed, so a request that arrives before
             // any model listing still gets levelled.
-            await warmCatalog(a.access)
-            const thinking = thinkingOf(requestedModel)
+            const accountKey = accountKeyOf(a)
+            await warmCatalog(a.access, accountKey)
+            const accountModels = catalogOf(accountKey)
+            const thinking = thinkingOf(requestedModel, accountModels)
             if (thinking) {
               const levelled = applyThinkingLevel(bodyText, thinking)
               if (levelled) bodyText = levelled
+            }
+            // What the account's own catalog says of the model asked for. Its own
+            // spelling goes out in place of the other one, and a model it lists
+            // neither way is not sent at all: on a paid account Raccoon answers an
+            // id it does not know with the account's default model (measured:
+            // `sn-does-not-exist` came back as `raccoon-090dd3-p`), which bills a
+            // request for one model as another.
+            if (chatPath && requestedModel && accountModels) {
+              let models = accountModels
+              let sent = modelFor(requestedModel, models)
+              if (sent === null) {
+                // the list may be from before the account was given the model:
+                // one past its time is read again first, and when that fails
+                // nothing is known, so the request goes as it came
+                models = await fetchLiveModels(a.access, accountKey).catch(() => null)
+                sent = models ? modelFor(requestedModel, models) : requestedModel
+              }
+              if (sent === null) return unservedAnswer(requestedModel, didRenew ? "renewed" : "kept")
+              // changed on what goes out, its thinking level included:
+              // parsedBody is what the host sent
+              const out = JSON.parse(bodyText)
+              let changed = sent !== requestedModel
+              if (changed) out.model = sent
+              const vendorId = sent.slice(sent.lastIndexOf("/") + 1)
+              if (capOutput(out, models?.find((m) => m.id === vendorId))) changed = true
+              if (changed) bodyText = JSON.stringify(out)
             }
 
             const sendOnce = (cred) => {
@@ -2313,6 +2722,10 @@ export const RaccoonAuthPlugin = async ({ client, magpie } = {}) => {
             const signInState = res.status === 401 ? "expired" : didRenew && res.ok ? "renewed" : "kept"
             const restricted = await restrictedAnswer(res, signInState, a?.access)
             if (restricted) return restricted
+            const short = await creditsAnswer(res, signInState, a?.access)
+            if (short) return short
+            const forbidden = await forbiddenAnswer(res, signInState, a?.access)
+            if (forbidden) return forbidden
             return rewriteSseModel(res, requestedModel, signInState)
           },
         }
@@ -2346,7 +2759,14 @@ export const RaccoonAuthPlugin = async ({ client, magpie } = {}) => {
             // own claim page (plugins #2290); a magpie that shows card
             // buttons says so, an older one and OpenCode ignore the field
             ...(magpie?.cardActions && claimWaitsToday(usageAccount(a)) ? { actions: [CLAIM_ACTION] } : {}),
-            signIn: didRenew ? "renewed" : "kept",
+            // the balance was just read with the token requests use (a 401 or
+            // 200001/200003 throws), so this sign-in works now: "renewed"
+            // takes off a lapse magpie marked before (a request's 401, a
+            // refresh that failed), as agy-cli (plugins#2309) and agy-tui
+            // (0.1.96) do. "kept" unless it had just refreshed left the
+            // account signed out in magpie while its credits read fine. A
+            // failed read below still says "kept", or "expired".
+            signIn: "renewed",
           }
         } catch (e) {
           return {
@@ -2446,9 +2866,19 @@ export const _internal = {
   extractUserId,
   extractDisplayName,
   parseCatalog,
+  accountKeyOf,
+  modelFor,
+  listedModels,
+  kinds,
+  kindsWait,
+  capOutput,
+  catalogs,
+  catalogPending,
+  catalogWarm,
   normalizeRaccoonThinking,
   levelForEffort,
   applyThinkingLevel,
+  objectParams,
   variantsFor,
   thinkingOf,
   parseCallbackInput,
