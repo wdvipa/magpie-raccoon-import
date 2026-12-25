@@ -1,0 +1,43 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: npm run test:all
+      - name: Package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "tag v$VERSION != package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
+          mkdir -p dist/magpie-raccoon-import
+          cp -r host.mjs lib vendor ui scripts accounts.template.json README.md CHANGELOG.md LICENSE package.json dist/magpie-raccoon-import/
+          cp *.cmd dist/magpie-raccoon-import/ 2>/dev/null || true
+          cd dist && zip -qr "magpie-raccoon-import-v$VERSION.zip" magpie-raccoon-import && sha256sum "magpie-raccoon-import-v$VERSION.zip" > "magpie-raccoon-import-v$VERSION.zip.sha256"
+          ls -la
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/magpie-raccoon-import-v$VERSION.zip" \
+            "dist/magpie-raccoon-import-v$VERSION.zip.sha256" \
+            --title "magpie-raccoon-import $GITHUB_REF_NAME" \
+            --generate-notes
