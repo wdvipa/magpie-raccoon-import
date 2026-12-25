@@ -28,6 +28,7 @@ const res403 = (body) => new Response(body, { status: 403, headers: { "Content-T
   check("resets_at ~24h", Math.abs(body.error.resets_at - (Date.now() / 1000 + 86400)) < 60)
   check("Retry-After 86400", out.headers.get("Retry-After") === "86400")
   check("vendor words kept", body.error.message.includes("账号已被禁用"))
+  check("suspended hint present (magpie marks unavailable)", body.error.message.includes("has suspended this account: it isn't asked again until you press Check again"))
 }
 // WAF 403 空 body / 非 JSON → 不标记
 check("WAF empty 403 untouched", (await forbiddenAnswer(res403(""), "kept", "tok")) === null)

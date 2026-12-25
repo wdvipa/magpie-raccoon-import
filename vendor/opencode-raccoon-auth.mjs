@@ -1433,7 +1433,7 @@ async function forbiddenAnswer(res, signInState, secret) {
   if (code == null && !said0) return null // no vendor words: not account-level
   res.body?.cancel().catch(() => {})
   const said = (said0 ? maskSaid(said0, secret) : replySaid(text, secret)) || "商汤小浣熊拒绝了这个账号（403）"
-  const message = `${said}（这个账号已标记不可用，暂停使用 24 小时并切换到其他账号）`
+  const message = `${said}（这个账号已标记不可用并切换到其他账号） Raccoon has suspended this account: it isn't asked again until you press Check again on it in magpie, and other accounts and providers are used meanwhile`
   const resetsAt = Math.ceil(Date.now() / 1000) + FORBIDDEN_REST_S
   return new Response(
     JSON.stringify({ error: { message, type: "raccoon_forbidden", code: code ?? 403, resets_at: resetsAt } }),

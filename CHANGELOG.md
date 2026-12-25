@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.7.1（2026-12-25）
+
+- 修复 403 只换号不标记：`resets_at` 只对 quota/credit 类失败生效，
+  裸 429 被 magpie 读成短时 rate limit。错误文案补上 magpie 自己的
+  suspended-account hint 句，magpie 据此标记账号不可用
+  （failRestricted，直到手动 Check again）。
+
 ## 0.7.0（2026-12-25）
 
 ### 同步社区插件 `@magpie-community/opencode-raccoon-auth` 0.1.46
